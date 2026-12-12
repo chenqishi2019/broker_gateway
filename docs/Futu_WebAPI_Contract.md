@@ -1,0 +1,31 @@
+# Futu WebAPI adapter evidence
+
+Verified from official documentation on 2026-12-12. This implementation targets the HTTP WebAPI, not the OpenD SDK.
+
+| Operation | Method and path | Mapping |
+|---|---|---|
+| OAuth public client | POST `/oauth2/register` | localhost:60355 callback, PKCE S256, no client secret |
+| Authorization | GET `/oauth2/authorize/confirm` | client_id, challenge, redirect_uri, response_type, random state |
+| Token/refresh | POST `/oauth2/token`, form body | authorization_code or refresh_token; default access 7200s, refresh 14 days and not rotated |
+| Account list | GET `/api/v1.0/sim-trade/accounts` | data.accounts, account_id as full string; market_id 1 HK / 3 CN / 100 US |
+| Cash | GET `/api/v1.0/sim-trade/{acc_id}/cash-info` | balance minus hold as available cash; max_power_long not used |
+| Positions | GET `/api/v1.0/sim-trade/{acc_id}/positions?market=...` | qty, qty_avbl, cost_price, mv |
+| Today orders | GET `/api/v1.0/sim-trade/{acc_id}/orders?market=...` | order_id, status, cum_qty, avg_fill_price, text |
+| History | GET `/api/v1.0/sim-trade/{acc_id}/history-orders` | market, time_begin/time_end Unix microseconds; page_size, top-level pagination.next_key/has_more |
+| Limit order | POST `/api/v1.0/sim-trade/{acc_id}/orders` | market, symbol, order_type=1, order_side=1/2, qty and price strings, text marker |
+| Cancel | POST `/api/v1.0/sim-trade/{acc_id}/orders/{order_id}/cancel` | body.market; response only acknowledges cancellation request |
+
+Order status: 1 pending, 2 submitted, 3 partial, 4 filled, 5 cancelled, 6 rejected, 7 partial/cancelled. Position market and order market are different enum domains; the adapter uses the selected account's market_id for requests. The account listing is rechecked during every snapshot; no real account routes exist in this adapter.
+
+Official sources:
+
+- https://open.futunn.com/zh-cn/api/overview/getting-started
+- https://open.futunn.com/zh-cn/api/sim-trade/account-list
+- https://open.futunn.com/zh-cn/api/sim-trade/cash-info
+- https://open.futunn.com/zh-cn/api/sim-trade/position-list
+- https://open.futunn.com/zh-cn/api/sim-trade/order-list
+- https://open.futunn.com/zh-cn/api/sim-trade/history-order-list
+- https://open.futunn.com/zh-cn/api/sim-trade/input-order
+- https://open.futunn.com/zh-cn/api/sim-trade/cancel-order
+
+Tests verify mapping with fixtures; they do not establish eligibility, account availability or broker sandbox execution success. The user's actual account must be locally authorized and accepted before a brokerage demonstration is described as operational.

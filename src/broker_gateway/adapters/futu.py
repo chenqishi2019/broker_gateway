@@ -1,0 +1,135 @@
+"""Futunn WebAPI simulation adapter, verified against official December 2026 docs."""
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from urllib.parse import quote
+
+import httpx
+
+from ..config import account_reference, decimal_value, utc_now
+from ..errors import AuthenticationRequired, BrokerRejected, GatewayError, UnknownOrder
+from ..oauth import FUTU_HOST, OAuthSession
+
+MARKETS = {1: "HK", 3: "CN", 100: "US"}
+
+
+def normalize_symbol(symbol: str, market: str) -> str:
+    if symbol.endswith(".XSHE"):
+        symbol = "SZ." + symbol[:-5]
+    elif symbol.endswith(".XSHG"):
+        symbol = "SH." + symbol[:-5]
+    prefix, sep, bare = symbol.partition(".")
+    if not sep:
+        raise GatewayError("symbol must include an explicit market prefix")
+    allowed = {"CN": {"SH", "SZ"}, "HK": {"HK"}, "US": {"US"}}
+    if prefix not in allowed.get(market, set()):
+        raise GatewayError("symbol market does not match authorized account")
+    if market in ("CN", "HK") and not re.fullmatch(r"\d{5,6}", bare):
+        raise GatewayError("invalid equity symbol")
+    if market == "US" and not re.fullmatch(r"[A-Z][A-Z.\-]{0,14}", bare):
+        raise GatewayError("only regular US equities are supported")
+    return f"{prefix}.{bare}"
+
+
+def stock_id(symbol: str, market: str) -> str:
+    if market == "CN" and re.fullmatch(r"\d{6}", symbol):
+        if symbol[0] in "569":
+            return symbol + ".XSHG"
+        if symbol[0] in "0123":
+            return symbol + ".XSHE"
+    return f"{market}.{symbol}"
+
+
+class FutuBroker:
+    name = "futu"
+
+    def __init__(self, settings, client: httpx.AsyncClient | None = None):
+        self.client = client or httpx.AsyncClient(timeout=15, follow_redirects=False)
+        self.oauth = OAuthSession(settings, self.client)
+
+    async def request(self, method: str, path: str, *, params=None, body=None, before_submit=None) -> dict:
+        try:
+            token = await self.oauth.access_token()
+        except httpx.HTTPError:
+            raise GatewayError("broker token refresh temporarily unavailable") from None
+        try:
+            if before_submit is not None:
+                before_submit()
+            response = await self.client.request(method, FUTU_HOST + path, params=params, json=body, headers={"Authorization": "Bearer " + token})
+            if response.status_code in (401, 403):
+                raise AuthenticationRequired("broker authorization is unavailable")
+            if response.status_code >= 500 or response.status_code in (301, 302, 307, 308):
+                raise UnknownOrder("broker response is inconclusive")
+            if response.status_code != 200:
+                raise BrokerRejected("broker rejected the request")
+            envelope = response.json()
+        except (httpx.HTTPError, ValueError):
+            raise UnknownOrder("broker response is unavailable; reconcile before retry") from None
+        code = envelope.get("ret_code")
+        if code != 0:
+            if code in (-3, -9, -11, -13):
+                raise BrokerRejected(f"broker rejected request (code {code})")
+            raise UnknownOrder("broker business result requires reconciliation")
+        if not isinstance(envelope.get("data"), dict):
+            raise UnknownOrder("broker returned no account data")
+        return envelope
+
+    async def list_accounts(self) -> list[dict]:
+        rows = (await self.request("GET", "/api/v1.0/sim-trade/accounts"))["data"].get("accounts", [])
+        return [{"account_ref": account_reference(self.name, str(row["account_id"])), "broker_account_id": str(row["account_id"]), "broker": self.name, "environment": "SIMULATE", "market": MARKETS[row["market_id"]], "market_id": row["market_id"], "name": row.get("account_title", "Paper account")} for row in rows if row.get("market_id") in MARKETS]
+
+    async def snapshot(self, policy: dict, history_since: str | None = None) -> dict:
+        account = next((row for row in await self.list_accounts() if row["broker_account_id"] == policy["broker_account_id"]), None)
+        if account is None or account["market"] != policy["market"]:
+            raise AuthenticationRequired("selected simulation account is no longer available")
+        path = "/api/v1.0/sim-trade/" + quote(account["broker_account_id"], safe="")
+        funds = (await self.request("GET", path + "/cash-info"))["data"]
+        raw_positions = (await self.request("GET", path + "/positions", params={"market": account["market_id"]}))["data"]["positions"]
+        positions = [{"stock_id": stock_id(row["symbol"], account["market"]), "symbol": row["symbol"], "qty": row["qty"], "available_qty": row["qty_avbl"], "avg_cost": row["cost_price"], "market_value": row.get("mv", "0")} for row in raw_positions]
+        orders = await self.list_orders(policy, history_since)
+        check_funds = (await self.request("GET", path + "/cash-info"))["data"]
+        check_positions = (await self.request("GET", path + "/positions", params={"market": account["market_id"]}))["data"]["positions"]
+        first_quantities = sorted((str(p["symbol"]), str(p["qty"]), str(p["qty_avbl"]), str(p["cost_price"])) for p in raw_positions)
+        next_quantities = sorted((str(p["symbol"]), str(p["qty"]), str(p["qty_avbl"]), str(p["cost_price"])) for p in check_positions)
+        if first_quantities != next_quantities or any(decimal_value(funds[k]) != decimal_value(check_funds[k]) for k in ("balance", "hold")):
+            raise GatewayError("broker account changed while reading; retry synchronization")
+        cash = str(max(decimal_value(funds["balance"]) - decimal_value(funds["hold"]), 0))
+        return dict(account, cash=cash, cash_balance=funds["balance"], frozen_cash=funds["hold"], total_assets=funds["total_asset"], positions=positions, orders=orders, as_of=utc_now(), cumulative_fills_only=True)
+
+    async def list_orders(self, policy: dict, history_since: str | None = None) -> list[dict]:
+        account_id = quote(policy["broker_account_id"], safe="")
+        market_id = next((key for key, value in MARKETS.items() if value == policy["market"]), None)
+        rows = (await self.request("GET", f"/api/v1.0/sim-trade/{account_id}/orders", params={"market": market_id}))["data"]["orders"]
+        if history_since:
+            start = datetime.fromisoformat(history_since).astimezone(timezone.utc)
+            params = {"market": market_id, "time_begin": int(start.timestamp() * 1_000_000), "time_end": int(datetime.now(timezone.utc).timestamp() * 1_000_000), "page_size": 100}
+            for _ in range(100):
+                page = await self.request("GET", f"/api/v1.0/sim-trade/{account_id}/history-orders", params=params)
+                rows.extend(page["data"]["orders"])
+                pagination = page.get("pagination", {})
+                if not pagination.get("has_more"):
+                    break
+                cursor = pagination.get("next_key")
+                if not cursor or cursor == params.get("next_key"):
+                    raise GatewayError("broker order pagination did not progress")
+                params["next_key"] = cursor
+            else:
+                raise GatewayError("broker order history exceeds recovery limit")
+        return list({str(row["order_id"]): row for row in rows}.values())
+
+    async def place_order(self, policy: dict, payload: dict, command_id: str, before_submit=None) -> dict:
+        market_id = next(key for key, value in MARKETS.items() if value == policy["market"])
+        symbol = normalize_symbol(payload["symbol"], policy["market"])
+        body = {"market": market_id, "symbol": symbol, "order_type": 1, "order_side": 1 if payload["side"] == "BUY" else 2, "qty": payload["quantity"], "price": payload["limit_price"], "text": "bgw:" + command_id}
+        result = (await self.request("POST", f"/api/v1.0/sim-trade/{quote(policy['broker_account_id'], safe='')}/orders", body=body, before_submit=before_submit))["data"]
+        return {"order_id": str(result["order_id"]), "status": "accepted"}
+
+    async def cancel_order(self, policy: dict, order_id: str, before_submit=None) -> dict:
+        market_id = next(key for key, value in MARKETS.items() if value == policy["market"])
+        result = (await self.request("POST", f"/api/v1.0/sim-trade/{quote(policy['broker_account_id'], safe='')}/orders/{quote(order_id, safe='')}/cancel", body={"market": market_id}, before_submit=before_submit))["data"]
+        # Cancel acceptance is not a terminal order result; poll the order.
+        return {"order_id": str(result["order_id"]), "status": "accepted", "cancel_requested": True}
+
+    async def close(self) -> None:
+        await self.client.aclose()

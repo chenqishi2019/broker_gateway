@@ -1,0 +1,24 @@
+[Unit]
+Description=User-owned broker gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Replace username and paths before installation. Never run as root.
+User=CHANGE_ME
+WorkingDirectory=/opt/broker_gateway
+ExecStart=/opt/broker_gateway/.venv/bin/broker-gateway --state-dir /var/lib/broker-gateway run
+Restart=on-failure
+RestartSec=10
+RestartPreventExitStatus=78
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/broker-gateway
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

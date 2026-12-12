@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.quant.broker-gateway</string>
+  <key>ProgramArguments</key><array>
+    <string>/ABSOLUTE/PATH/broker_gateway/.venv/bin/broker-gateway</string>
+    <string>--state-dir</string><string>/ABSOLUTE/PRIVATE/STATE</string><string>run</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><false/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/ABSOLUTE/PRIVATE/STATE/service.log</string>
+  <key>StandardErrorPath</key><string>/ABSOLUTE/PRIVATE/STATE/service-error.log</string>
+</dict></plist>

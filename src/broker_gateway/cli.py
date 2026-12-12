@@ -1,0 +1,173 @@
+"""Human/LLM-assisted installation with local-only credential and account approval."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import getpass
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from filelock import FileLock, Timeout
+
+from .adapters.futu import FutuBroker, normalize_symbol
+from .adapters.mock import MockBroker
+from .client import GatewayClient, connect_socket, pair
+from .config import DEFAULT_URL, Settings, decimal_value, read_private, validate_url
+from .errors import AuthenticationRequired, GatewayError
+from .execution import ExecutionEngine
+from .store import Store
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="用户自管交易网关（当前只支持模拟）")
+    parser.add_argument("--state-dir", type=Path, default=Path.home() / ".local" / "share" / "broker-gateway")
+    commands = parser.add_subparsers(dest="command", required=True)
+    init = commands.add_parser("init", help="配置连接地址，默认保持交易关闭")
+    init.add_argument("--url", default=DEFAULT_URL)
+    init.add_argument("--name", default="my-gateway")
+    init.add_argument("--broker", choices=["futu", "mock"], default="futu")
+    commands.add_parser("pair", help="隐藏输入平台临时码，保存单设备连接凭证")
+    commands.add_parser("login-futu", help="本地浏览器 OAuth PKCE 授权")
+    commands.add_parser("accounts", help="仅在本地列出可用模拟账户")
+    select = commands.add_parser("select-account", help="批准向平台同步某账户；交易仍关闭")
+    select.add_argument("--account", required=True)
+    authorize = commands.add_parser("authorize", help="本地批准指定运行的模拟交易")
+    authorize.add_argument("--account", required=True)
+    authorize.add_argument("--run", required=True)
+    authorize.add_argument("--symbols", required=True, help="逗号分隔；明确标的白名单")
+    authorize.add_argument("--max-order", default="10000")
+    authorize.add_argument("--max-daily", default="20000")
+    authorize.add_argument("--max-position", default="50000")
+    authorize.add_argument("--lot-size", type=int)
+    authorize.add_argument("--tick-size", default="0.01")
+    authorize.add_argument("--binding-epoch", type=int)
+    authorize.add_argument("--days", type=int, default=30)
+    authorize.add_argument("--enable-trading", action="store_true", required=True)
+    pause = commands.add_parser("pause", help="本地停止新委托；不自动撤销已有券商订单")
+    pause.add_argument("--account")
+    commands.add_parser("run", help="常驻连接、同步并在本地授权范围内执行")
+    commands.add_parser("status", help="脱敏本地状态；不输出任何令牌")
+    commands.add_parser("doctor", help="只读连接/本地配置诊断，不下测试订单")
+    return parser
+
+
+def make_broker(settings: Settings):
+    return MockBroker(settings) if settings.data["broker"] == "mock" else FutuBroker(settings)
+
+
+async def approve_account(settings: Settings, args, broker) -> dict:
+    accounts = await broker.list_accounts()
+    account = next((row for row in accounts if row["broker_account_id"] == args.account or row["account_ref"] == args.account), None)
+    if account is None:
+        raise GatewayError("account is not available through current local broker authorization")
+    previous = settings.load().get("accounts", {}).get(account["account_ref"], {})
+    policy = {key: account[key] for key in ("account_ref", "broker_account_id", "broker", "environment", "market")}
+    policy.update(allowed_run_id=None, execution_enabled=False, binding_epoch=1)
+    if args.command == "authorize":
+        if not 1 <= args.days <= 30:
+            raise GatewayError("authorization must expire within 1–30 days and use a positive binding epoch")
+        if previous.get("allowed_run_id") not in (None, args.run):
+            ledger = Store(settings.directory / "ledger.db")
+            if ledger.commands(account["account_ref"], True):
+                raise GatewayError("cannot rebind while previous orders are unresolved or working")
+        epoch = int(previous.get("binding_epoch", 1)) + int(previous.get("allowed_run_id") != args.run)
+        if args.binding_epoch is not None and args.binding_epoch != epoch:
+            raise GatewayError(f"binding epoch must be {epoch} for this local binding")
+        symbols = [normalize_symbol(item.strip(), policy["market"]) for item in args.symbols.split(",") if item.strip()]
+        if not symbols:
+            raise GatewayError("at least one explicitly allowed symbol is required")
+        lot_size = args.lot_size or {"CN": 100, "US": 1}.get(policy["market"])
+        if not lot_size or lot_size < 1:
+            raise GatewayError("specify the broker's equity lot size for this market")
+        policy.update(allowed_run_id=args.run, execution_enabled=True, binding_epoch=epoch, allowed_symbols=sorted(set(symbols)), max_order_notional=str(decimal_value(args.max_order, True)), max_daily_notional=str(decimal_value(args.max_daily, True)), max_position_notional=str(decimal_value(args.max_position, True)), lot_size=lot_size, tick_size=str(decimal_value(args.tick_size, True)), authorization_expires_at=(datetime.now(timezone.utc) + timedelta(days=args.days)).isoformat())
+    elif previous.get("allowed_run_id"):
+        # Selecting an already bound account pauses it but never silently drops its binding.
+        policy = dict(previous, execution_enabled=False)
+    settings.set_policy(account["account_ref"], policy)
+    return {"account_ref": account["account_ref"], "market": policy["market"], "allowed_run_id": policy["allowed_run_id"], "execution_enabled": policy["execution_enabled"], "broker": policy["broker"]}
+
+
+async def doctor(settings: Settings, broker) -> dict:
+    credentials = read_private(settings.credentials_path)
+    report = {"url": settings.data["url"], "paired": bool(credentials.get("confirmed")), "broker": settings.data["broker"], "selected_accounts": len(settings.data.get("accounts", {}))}
+    try:
+        # Handshake only; no auth, no external trade, no false claim of ready.
+        async with connect_socket(settings.data["url"]):
+            report["transport"] = "handshake_ok"
+    except Exception:
+        report["transport"] = "unavailable"
+    try:
+        report["broker_account_count"] = len(await broker.list_accounts())
+        report["broker_auth"] = "ok"
+    except Exception:
+        report["broker_auth"] = "unavailable"
+    return report
+
+
+async def run_command(args) -> None:
+    settings = Settings(args.state_dir)
+    if args.command == "init":
+        if settings.path.exists():
+            raise GatewayError("configuration already exists; edit it locally instead of overwriting authorization")
+        settings.data.update(url=validate_url(args.url), name=args.name[:100], broker=args.broker)
+        settings.save()
+        print("网关已初始化，交易默认关闭。", settings.path)
+        return
+    if not settings.path.exists():
+        raise GatewayError("run init first")
+    if args.command == "pair":
+        code = getpass.getpass("平台临时配对码（隐藏输入）: ").strip()
+        if not code:
+            raise GatewayError("pairing code is required")
+        print(json.dumps(await pair(settings, code), ensure_ascii=False, indent=2))
+        return
+    if args.command == "pause":
+        for ref, policy in list(settings.load().get("accounts", {}).items()):
+            if args.account is None or args.account in (ref, policy["broker_account_id"]):
+                settings.set_policy(ref, dict(policy, execution_enabled=False))
+        print("本地新委托已暂停；已有券商挂单仍需查询或撤单。")
+        return
+    if args.command == "status":
+        credentials = read_private(settings.credentials_path)
+        print(json.dumps({"url": settings.data["url"], "name": settings.data["name"], "broker": settings.data["broker"], "gateway_id": credentials.get("gateway_id"), "owner": credentials.get("owner"), "paired": credentials.get("confirmed", False), "expires_at": credentials.get("expires_at"), "accounts": [{"account_ref": ref, "market": p["market"], "allowed_run_id": p.get("allowed_run_id"), "execution_enabled": p.get("execution_enabled", False)} for ref, p in settings.data.get("accounts", {}).items()]}, ensure_ascii=False, indent=2))
+        return
+    broker = make_broker(settings)
+    try:
+        if args.command == "login-futu":
+            if settings.data["broker"] != "futu":
+                raise GatewayError("login-futu requires broker=futu")
+            await broker.oauth.login()
+            print("券商授权已保存在本机。")
+        elif args.command == "accounts":
+            print(json.dumps(await broker.list_accounts(), ensure_ascii=False, indent=2))
+        elif args.command in ("select-account", "authorize"):
+            print(json.dumps(await approve_account(settings, args, broker), ensure_ascii=False, indent=2))
+        elif args.command == "doctor":
+            print(json.dumps(await doctor(settings, broker), ensure_ascii=False, indent=2))
+        elif args.command == "run":
+            lock = FileLock(settings.directory / "gateway.lock", timeout=0, mode=0o600)
+            with lock:
+                store = Store(settings.directory / "ledger.db")
+                engine = ExecutionEngine(settings, store, broker)
+                await GatewayClient(settings, store, engine).run()
+    finally:
+        await broker.close()
+
+
+def main() -> None:
+    os.umask(0o077)
+    args = build_parser().parse_args()
+    try:
+        asyncio.run(run_command(args))
+    except KeyboardInterrupt:
+        print("网关已停止。已有券商挂单不会自动撤销。")
+    except Timeout:
+        raise SystemExit("同一状态目录已有网关进程运行。") from None
+    except AuthenticationRequired as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(78) from None
+    except GatewayError as error:
+        raise SystemExit(str(error)) from None
