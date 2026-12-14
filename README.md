@@ -65,19 +65,20 @@ python3 --version
 .venv/bin/broker-gateway accounts
 ```
 
-只有确认让平台读取这个账户时才继续。使用本机列表中的 `broker_account_id`。将引号内的文字替换为实际值。**已有绑定的账户不要重复选择**，重复选择会暂停该账户的新委托。
+在目标账户的记录中找到 `account_ref`，这是网关生成的账户代号。**仅当同意平台读取该账户，且它还没有绑定时**，运行下面的命令，按提示粘贴这个代号后回车。输入时不会显示字符，无需把完整券商账号写进命令。重复选择已绑定的账户会暂停它的新委托。
 
 ```bash
-.venv/bin/broker-gateway select-account --account '替换为本机账户ID'
+bash -c 'read -r -s -p "account_ref: " ref && [ -n "$ref" ] && .venv/bin/broker-gateway select-account --account "$ref"' &&
+.venv/bin/broker-gateway status
 ```
 
-首次只读接入应显示 `execution_enabled` 为 `false`。确认本状态目录下没有其他已开启交易的账户、没有正在运行的进程，再执行下面的命令。旧安装可能保有交易权限，不能直接当作只读模式重启。
+确认 `paired` 为 `true`，`accounts` 中有目标代号，且每个账户的 `execution_enabled` 都为 `false`。`status` 只能核对本地交易开关，富途查询权限请以本人在官方页面勾选的范围为准。仅当授权为只读且没有现有网关在运行时再执行下面的命令。
 
 ```bash
 .venv/bin/broker-gateway run
 ```
 
-本次前台运行请保持终端开启，返回“券商账户”核对新的同步时间。按 Ctrl+C 可停掉这次前台进程。日常使用请参考 [常驻服务说明](deploy/README.md)，无需让助手常开。
+正常运行时终端可能没有输出。本次前台运行请保持终端开启，返回“券商账户”核对新的同步时间。按 Ctrl+C 可停掉这次前台进程。日常使用请参考 [常驻服务说明](deploy/README.md)，无需让助手常开。
 
 | 看到的情况 | 下一步 |
 |---|---|
