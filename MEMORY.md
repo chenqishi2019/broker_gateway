@@ -8,3 +8,5 @@
 - 2026-12-12 review correction: Runtime support is Linux/macOS only. POSIX chmod/fchmod does not establish Windows credential ACL isolation; reject unsupported OS before private IO rather than advertising unverified Windows support (README and config.ensure_supported_platform). Cancellation of known local orders remains available when new-order authority is paused/expired or account synchronization is unavailable; connection, identity and TTL checks still apply.
 
 - 2026-12-14: The earlier inline setup crowded the live dashboard. Use the separate “券商账户” page (`/gateways`) under “实盘” for “添加券商账户”, connection maintenance and alerts. From “实盘” (`/live`), follow “启动实盘” → “选择券商账户” → “用此账户” → “确认绑定” → local authorization → “启动运行”. Follow [README.md](README.md) for the exact steps. Preserve the existing device identity. Balance and position sync does not grant trading authority.
+
+- 2026-12-14 用户希望由没有开发上下文的助手实际试装。公开 HTTPS 下载安装，无需 GitHub 身份。先验证本机已有 Python 3.10+ 并检查 doctor 的 transport 字段。富途牛牛登录、网关 WebAPI 授权、平台配对与账户同步分别核对。首次只查询，不启动策略。见 [本机安装步骤](README.md) 和 [助手指引](.agents/skills/broker-gateway/SKILL.md)。

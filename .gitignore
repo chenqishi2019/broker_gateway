@@ -13,3 +13,7 @@ config.local.json
 credentials.json
 futu-oauth.json
 state/
+config.json
+gateway.lock
+service.log
+service-error.log
