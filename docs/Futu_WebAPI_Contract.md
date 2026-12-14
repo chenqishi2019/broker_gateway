@@ -17,6 +17,10 @@ Verified from official documentation on 2026-12-12. This implementation targets 
 
 Order status: 1 pending, 2 submitted, 3 partial, 4 filled, 5 cancelled, 6 rejected, 7 partial/cancelled. Position market and order market are different enum domains; the adapter uses the selected account's market_id for requests. The account listing is rechecked during every snapshot; no real account routes exist in this adapter.
 
+### Consent and discovery
+
+The [Futu authorization FAQ](https://open.futunn.com/zh-cn/api/qa/common) describes selecting unified accounts at consent. A read scope limits permitted operations. It does not isolate paper accounts. Stop a simulation-only trial if consent includes real accounts or the scope is unclear. After consent, [the simulation account endpoint](https://open.futunn.com/zh-cn/api/sim-trade/account-list) uses `trade:read` and the logged-in identity. It takes no account ID. `market_id=3` denotes A shares. The local adapter filters supported markets, so an empty local list need not imply an empty response from Futu.
+
 Official sources:
 
 - https://open.futunn.com/zh-cn/api/overview/getting-started

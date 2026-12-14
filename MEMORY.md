@@ -10,3 +10,5 @@
 - 2026-12-14: The earlier inline setup crowded the live dashboard. Use the separate “券商账户” page (`/gateways`) under “实盘” for “添加券商账户”, connection maintenance and alerts. From “实盘” (`/live`), follow “启动实盘” → “选择券商账户” → “用此账户” → “确认绑定” → local authorization → “启动运行”. Follow [README.md](README.md) for the exact steps. Preserve the existing device identity. Balance and position sync does not grant trading authority.
 
 - 2026-12-14 用户希望由没有开发上下文的助手实际试装。公开 HTTPS 下载安装，无需 GitHub 身份。先验证本机已有 Python 3.10+ 并检查 doctor 的 transport 字段。富途牛牛登录、网关 WebAPI 授权、平台配对与账户同步分别核对。首次只查询，不启动策略。见 [本机安装步骤](README.md) 和 [助手指引](.agents/skills/broker-gateway/SKILL.md)。
+
+- 2026-12-15（feedback）授权页没有模拟账户选项，避免让人误选真实综合账户。先核对查询权限和账户范围，授权后再通过模拟账户接口查找 A 股。范围不明即停。见 [README 第 2 步](README.md) 和 [富途接口说明](docs/Futu_WebAPI_Contract.md)。
