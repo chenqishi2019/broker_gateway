@@ -12,3 +12,5 @@
 - 2026-12-14 用户希望由没有开发上下文的助手实际试装。公开 HTTPS 下载安装，无需 GitHub 身份。先验证本机已有 Python 3.10+ 并检查 doctor 的 transport 字段。富途牛牛登录、网关 WebAPI 授权、平台配对与账户同步分别核对。首次只查询，不启动策略。见 [本机安装步骤](README.md) 和 [助手指引](.agents/skills/broker-gateway/SKILL.md)。
 
 - 2026-12-15（feedback）授权页没有模拟账户选项，避免让人误选真实综合账户。先核对查询权限和账户范围，授权后再通过模拟账户接口查找 A 股。范围不明即停。见 [README 第 2 步](README.md) 和 [富途接口说明](docs/Futu_WebAPI_Contract.md)。
+
+- 2026-12-15 平台重启时 WebSocket 握手可能短暂返回 502。websockets 16.1.1 通过 InvalidStatus 报告，已在原地址退避重连。回归命令为 `.venv/bin/python -m pytest -q tests/test_transport.py -k handshake_retry_policy`，见 [握手中断处理](docs/Protocol.md#interrupted-upgrades)。

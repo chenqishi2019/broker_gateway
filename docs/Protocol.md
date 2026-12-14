@@ -13,6 +13,10 @@ Transport: WSS, except loopback WS in development. No redirects. Credential-free
 
 The device token is bound to the configured exact URL, never sent to a redirect. Renewal compares the stable integer owner.id; masked display email may change. Existing local owner and gateway_id cannot be changed by renewal. Generate the new one-time code for the existing gateway_id. Renewal preserves all command/event history and local account policy; a genuinely new device uses a separate state directory. An incomplete pairing must be repeated with a new one-time code for the same device.
 
+## Interrupted upgrades
+
+An already paired gateway may receive HTTP 500, 502, 503 or 504 during a platform restart. The run loop disables execution and uses the existing reconnect delay (1, 2, 4, 8, 16, then 30 seconds plus jitter) at the original URL. A successful upgrade requires the usual resume handshake and account sync. Other HTTP rejections and redirects stop the loop. Recovery never retries a pairing code or places an order.
+
 ## Heartbeat and events
 
 - Client heartbeat: `{"type":"heartbeat","sequence":1,"broker_status":"ready|syncing|auth_required|error"}`; server replies `heartbeat_ack`.

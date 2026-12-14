@@ -14,3 +14,6 @@ SQLite schema defined by Store.__init__: commands(command_id PK,payload_hash,com
 
 ## Signature
 `GatewayClient.run(self)`
+
+## Upgrade failures
+Disable execution when an HTTP handshake fails. Only HTTP 500, 502, 503 and 504 join the existing bounded reconnect backoff on the original address. Other status codes, including redirects, stop the loop with a sanitized GatewayError. No pairing or brokerage submission is retried.

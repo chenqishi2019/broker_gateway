@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timezone
 
 from websockets.asyncio.client import connect
-from websockets.exceptions import ConnectionClosed
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from .config import parse_time, read_private, secure_write, validate_url
 from .errors import AuthenticationRequired, GatewayError
@@ -81,8 +81,12 @@ class GatewayClient:
                 delay = 1.0
             except AuthenticationRequired:
                 raise
-            except (OSError, ConnectionClosed, asyncio.TimeoutError, GatewayError):
+            except (OSError, ConnectionClosed, asyncio.TimeoutError, GatewayError, InvalidStatus) as error:
                 self.engine.disable()
+                if isinstance(error, InvalidStatus):
+                    status = error.response.status_code
+                    if status not in (500, 502, 503, 504):
+                        raise GatewayError(f"平台拒绝网关连接（HTTP {status}），已停止重连。") from None
                 print("网关连接不可用，已停止新委托，等待重新连接。", flush=True)
                 await asyncio.sleep(delay + random.random())
                 delay = min(30.0, delay * 2)

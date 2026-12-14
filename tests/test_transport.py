@@ -147,3 +147,51 @@ async def test_windows_rejected_before_initialization_or_secret_io(tmp_path, mon
     with pytest.raises(GatewayError, match="Windows 尚不支持"):
         read_private(directory / "credentials.json")
     assert not directory.exists()
+
+
+@pytest.mark.parametrize("statuses", [(502, 500, 503, 504), (302,), (307,), (401,), (403,), (404,), (501,)])
+async def test_handshake_retry_policy(local_engine, monkeypatch, statuses):
+    from unittest.mock import AsyncMock, Mock
+    from broker_gateway import client
+
+    engine, _ = local_engine
+    paths, messages = [], []
+    backoff = AsyncMock()
+    # Replace only the client's sleep. Leave the real loopback server and timeouts intact.
+    clock = Mock(wraps=asyncio, sleep=backoff, TimeoutError=asyncio.TimeoutError)
+    monkeypatch.setattr(client, "asyncio", clock)
+
+    def handshake_response(connection, request):
+        paths.append(request.path)
+        if len(paths) <= len(statuses):
+            status = statuses[len(paths) - 1]
+            response = connection.respond(status, "unavailable")
+            if 300 <= status < 400:
+                response.headers["Location"] = "/elsewhere"
+            return response
+
+    async def resume_after_outage(websocket):
+        messages.append(json.loads(await websocket.recv())["type"])
+        await websocket.send(json.dumps({"type": "error", "code": "revoked"}))
+
+    async with serve(resume_after_outage, "127.0.0.1", 0, process_request=handshake_response) as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/connect"
+        engine.settings.data["url"] = url
+        engine.settings.save()
+        secure_write(engine.settings.credentials_path, {
+            "confirmed": True, "gateway_id": "g", "device_token": "fake", "url": url,
+            "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+        })
+        gateway = GatewayClient(engine.settings, engine.store, engine)
+        if statuses[0] == 502:
+            with pytest.raises(AuthenticationRequired):
+                await asyncio.wait_for(gateway.run(), 4)
+            assert paths == ["/connect"] * 5 and messages == ["resume"]
+            assert [int(call.args[0]) for call in backoff.await_args_list] == [1, 2, 4, 8]
+        else:
+            with pytest.raises(GatewayError, match=f"HTTP {statuses[0]}"):
+                await asyncio.wait_for(gateway.run(), 4)
+            assert paths == ["/connect"] and not messages
+            backoff.assert_not_awaited()
+        assert not engine.connected and not engine.synced
+        assert not engine.broker.data["orders"]
