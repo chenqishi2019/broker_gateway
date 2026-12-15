@@ -28,6 +28,7 @@ An already paired gateway may receive HTTP 500, 502, 503 or 504 during a platfor
 - positions: `stock_id`, `symbol`, `qty`, `available_qty`, `avg_cost`, optional `market_value`. Broker fields stay decimal strings.
 - account_status: `account_ref,status` records authorization/query failure without claiming old holdings are current.
 - Only explicitly selected accounts are uploaded. A selected account may be read-only (`allowed_run_id=null,execution_enabled=false`).
+- A locally enabled Futu account with missing trading scopes can still upload a fresh snapshot. The engine reports `auth_required` and continues order reconciliation. The adapter checks the token again immediately before sending a mutation.
 
 ## Commands
 

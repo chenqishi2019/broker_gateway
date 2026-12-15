@@ -1,6 +1,7 @@
 # test_futu.test_ambiguous_http_result_is_unknown
 
 ## Inputs
+Mock access token explicitly grants trade:read and trade:write before a simulated broker failure.
 Isolated temporary local directories and explicitly fake broker/HTTP/WebSocket fixtures. No real tokens, accounts, SMTP or trades.
 
 ## Outputs

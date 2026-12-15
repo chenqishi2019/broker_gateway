@@ -53,7 +53,8 @@ class ExecutionEngine:
         orders = snapshot.get("orders", [])
         unresolved = any(row["state"] in ("unknown", "submitting") for row in commands)
         expired = bool(policy.get("authorization_expires_at") and parse_time(policy["authorization_expires_at"]) <= datetime.now(timezone.utc))
-        normal_status = "auth_required" if expired else ("ready" if policy.get("execution_enabled") and policy.get("allowed_run_id") else "paused")
+        needs_auth = expired or snapshot.get("status") == "auth_required"
+        normal_status = "auth_required" if needs_auth else ("ready" if policy.get("execution_enabled") and policy.get("allowed_run_id") else "paused")
         status = "error" if unresolved else normal_status
         snapshot["orders"] = [row for row in orders if row.get("status") in (1, 2, 3)]
         snapshot.update(account_ref=account_ref, allowed_run_id=policy.get("allowed_run_id"), binding_epoch=policy.get("binding_epoch", 1), policy=policy, status=status)
@@ -66,7 +67,7 @@ class ExecutionEngine:
         if final_status != status:
             snapshot["status"] = final_status
             self.store.emit("account_snapshot", snapshot)
-        if unresolved or expired:
+        if unresolved or needs_auth:
             self.synced.discard(account_ref)
         else:
             self.synced.add(account_ref)

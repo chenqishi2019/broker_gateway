@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Return status auth_required with the fresh simulation snapshot when the locally enabled run lacks confirmed trade read or write permissions. Do not export any OAuth metadata. Read-only selections are unaffected.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract

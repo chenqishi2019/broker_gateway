@@ -25,6 +25,8 @@ For a new local trading grant the gateway requires both trading scopes, includin
 
 The [Futu authorization FAQ](https://open.futunn.com/zh-cn/api/qa/common) describes selecting unified accounts at consent. A read scope limits permitted operations. It does not isolate paper accounts. Stop a simulation-only trial if consent includes real accounts or the scope is unclear. After consent, [the simulation account endpoint](https://open.futunn.com/zh-cn/api/sim-trade/account-list) uses `trade:read` and the logged-in identity. It takes no account ID. `market_id=3` denotes A shares. The local adapter filters supported markets, so an empty local list need not imply an empty response from Futu.
 
+When an enabled account loses its trading scopes, its fresh cash, positions and orders continue to reconcile. The snapshot reports `auth_required` and the execution engine withdraws new-order readiness. A pending unknown result still takes precedence. After refresh, the HTTP adapter checks the scopes of the actual token before sending an order or cancellation. A known-order cancellation still needs broker write access even if local new-order permission is paused.
+
 Official sources:
 
 - https://open.futunn.com/zh-cn/api/overview/getting-started

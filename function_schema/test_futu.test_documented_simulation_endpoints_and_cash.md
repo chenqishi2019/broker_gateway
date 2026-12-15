@@ -1,6 +1,7 @@
 # test_futu.test_documented_simulation_endpoints_and_cash
 
 ## Inputs
+Use the shared simulation_read_response fixture function, which rejects writes or non-simulation paths.
 Isolated temporary local directories and explicitly fake broker/HTTP/WebSocket fixtures. No real tokens, accounts, SMTP or trades.
 
 ## Outputs

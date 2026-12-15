@@ -53,6 +53,10 @@ class FutuBroker:
             token = await self.oauth.access_token()
         except httpx.HTTPError:
             raise GatewayError("broker token refresh temporarily unavailable") from None
+        if method != "GET":
+            scopes = self.oauth.trade_permissions()
+            if not scopes["trade_write"] or (not path.endswith("/cancel") and not scopes["trade_read"]):
+                raise AuthenticationRequired("Futu trading permission is missing or unknown")
         try:
             if before_submit is not None:
                 before_submit()
@@ -95,7 +99,11 @@ class FutuBroker:
         if first_quantities != next_quantities or any(decimal_value(funds[k]) != decimal_value(check_funds[k]) for k in ("balance", "hold")):
             raise GatewayError("broker account changed while reading; retry synchronization")
         cash = str(max(decimal_value(funds["balance"]) - decimal_value(funds["hold"]), 0))
-        return dict(account, cash=cash, cash_balance=funds["balance"], frozen_cash=funds["hold"], total_assets=funds["total_asset"], positions=positions, orders=orders, as_of=utc_now(), cumulative_fills_only=True)
+        snapshot = dict(account, cash=cash, cash_balance=funds["balance"], frozen_cash=funds["hold"], total_assets=funds["total_asset"], positions=positions, orders=orders, as_of=utc_now(), cumulative_fills_only=True)
+        scopes = self.oauth.trade_permissions()
+        if policy.get("execution_enabled") and not (scopes["trade_read"] and scopes["trade_write"]):
+            snapshot["status"] = "auth_required"
+        return snapshot
 
     async def list_orders(self, policy: dict, history_since: str | None = None) -> list[dict]:
         account_id = quote(policy["broker_account_id"], safe="")

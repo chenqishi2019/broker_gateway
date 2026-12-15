@@ -1,5 +1,7 @@
 # Gateway maintenance notes
 
+- 2026-12-15 富途登录或刷新可能改变权限。已开启的运行同步后在权限不足时报告 `auth_required`，发往券商前再校验本次凭证。测试用 `.venv/bin/python -m pytest -q tests/test_futu.py`，见 [WebAPI 说明](docs/Futu_WebAPI_Contract.md)。
+
 - 2026-12-15 只读验收发现模拟账户可查询但授权只列行情和自选列表权限。先用 `doctor` 区分查询结果、交易权限、自选列表写权限和账户范围。禁止用授权开关或下单试权限。详见 [授权字段](docs/Futu_WebAPI_Contract.md#consent-and-discovery) 与 [本人核对步骤](README.md)。
 
 - 2026-12-12: Architecture and wire contract are docs/Architecture_Overview_Diagram.md and docs/Protocol.md. The platform uses user-owned outbound WSS, one-time pairing and per-device reconnect tokens. Futu is the documented HTTP WebAPI simulation adapter, not OpenD; official field mappings are docs/Futu_WebAPI_Contract.md. No real broker account validation or trades were performed during implementation.

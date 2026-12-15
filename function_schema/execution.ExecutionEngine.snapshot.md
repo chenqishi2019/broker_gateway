@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Respect an adapter's auth_required status even when local authorization has not expired. Keep fresh balances and reconciliation, drop new-order readiness until both grants and synchronization are restored. UNKNOWN orders still take precedence.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract
