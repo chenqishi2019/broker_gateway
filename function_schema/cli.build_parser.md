@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Local authorize accepts an optional --futu-cn-simulate flag in addition to the required --enable-trading. No other command accepts that flag.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract

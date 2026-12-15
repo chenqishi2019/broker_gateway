@@ -46,6 +46,8 @@ def build_parser() -> argparse.ArgumentParser:
     authorize.add_argument("--binding-epoch", type=int)
     authorize.add_argument("--days", type=int, default=30)
     authorize.add_argument("--enable-trading", action="store_true", required=True)
+    authorize.add_argument("--futu-cn-simulate", action="store_true",
+                           help="仅向已选的富途沪深模拟账户发送委托，使用仅列行情范围的 WebAPI 登录")
     pause = commands.add_parser("pause", help="本地停止新委托；不自动撤销已有券商订单")
     pause.add_argument("--account")
     commands.add_parser("run", help="常驻连接、同步并在本地授权范围内执行")
@@ -60,19 +62,31 @@ def make_broker(settings: Settings):
 
 async def approve_account(settings: Settings, args, broker) -> dict:
     accounts = await broker.list_accounts()
-    account = next((row for row in accounts if row["broker_account_id"] == args.account or row["account_ref"] == args.account), None)
-    if account is None:
-        raise GatewayError("account is not available through current local broker authorization")
+    matches = [row for row in accounts if args.account in (row["broker_account_id"], row["account_ref"])]
+    if len(matches) != 1:
+        raise GatewayError("account is missing or ambiguous in the current broker authorization")
+    account = matches[0]
     previous = settings.load().get("accounts", {}).get(account["account_ref"], {})
     policy = {key: account[key] for key in ("account_ref", "broker_account_id", "broker", "environment", "market")}
     policy.update(allowed_run_id=None, execution_enabled=False, binding_epoch=1)
     if args.command == "authorize":
-        if isinstance(broker, FutuBroker):
+        if getattr(args, "futu_cn_simulate", False):
+            if (not isinstance(broker, FutuBroker) or not args.enable_trading or not args.run.strip()
+                    or account.get("market_id") != 3 or account["market"] != "CN"
+                    or account["environment"] != "SIMULATE" or account["broker"] != "futu"
+                    or any(previous.get(key) != account[key] for key in
+                           ("account_ref", "broker_account_id", "market", "broker", "environment"))):
+                raise GatewayError("请核对已在本机选定的富途沪深模拟账户和运行编号。")
+            if not broker.oauth.quote_only_login():
+                raise AuthenticationRequired("此模式仅适用于只列行情范围的富途登录。请用 doctor 核对，勿选择真实账户。")
+            policy["futu_cn_simulate"] = True
+        elif isinstance(broker, FutuBroker):
             permissions = broker.oauth.trade_permissions()
             if not permissions["trade_read"] or not permissions["trade_write"]:
                 raise AuthenticationRequired(
                     "未确认富途查询和模拟下单权限。本次未修改本地授权。请运行 doctor，"
-                    "核对 trade:read、trade:write 和账户范围。"
+                    "核对 trade:read、trade:write 和账户范围。已选沪深模拟账户且仅有行情范围时，"
+                    "请核对本地限额后使用 --futu-cn-simulate，不要选择真实账户。"
                 )
         if not 1 <= args.days <= 30:
             raise GatewayError("authorization must expire within 1–30 days and use a positive binding epoch")

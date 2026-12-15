@@ -4,7 +4,7 @@ Transport: WSS, except loopback WS in development. No redirects. Credential-free
 
 ## Authentication
 
-The Futu CLI checks the scopes of the token used for the simulation account query before accepting a local trading grant. OAuth scopes, account selectors and the local diagnostic report never travel over WSS. The existing device pairing and execution policy remain independent of this check.
+The Futu CLI checks the WebAPI login used for simulation queries before accepting a local execution grant. Device pairing does not grant trading authority. Only the owner can add `--futu-cn-simulate` to a local authorization for a previously selected CN simulation account. See [local execution policy](Futu_WebAPI_Contract.md#local-execution-policy). The WSS interface has no command to set this option. OAuth scopes, OAuth account selectors, local diagnostics and the policy fields `futu_cn_simulate` and `futu_write_denied` stay local and must be excluded from events and command results.
 
 - Client: `{"type":"pair","protocol":1,"code":"<one-time-code>","name":"device"}`.
 - Server: `{"type":"paired","gateway_id":"...","device_token":"...","expires_at":"...","owner":{...}}`.
@@ -28,7 +28,7 @@ An already paired gateway may receive HTTP 500, 502, 503 or 504 during a platfor
 - positions: `stock_id`, `symbol`, `qty`, `available_qty`, `avg_cost`, optional `market_value`. Broker fields stay decimal strings.
 - account_status: `account_ref,status` records authorization/query failure without claiming old holdings are current.
 - Only explicitly selected accounts are uploaded. A selected account may be read-only (`allowed_run_id=null,execution_enabled=false`).
-- A locally enabled Futu account with missing trading scopes can still upload a fresh snapshot. The engine reports `auth_required` and continues order reconciliation. The adapter checks the token again immediately before sending a mutation.
+- A Futu account can upload fresh data and reconcile orders while new orders are disabled. An active grant must still match its local login requirements. The adapter checks the current token again before each mutation. In the explicit CN mode, a broker HTTP 401 or 403 on a write pauses new submissions until local reauthorization. A successful subsequent read cannot reopen execution. Known-order cancellation remains subject to authentication and identity checks.
 
 ## Commands
 

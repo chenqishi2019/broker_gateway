@@ -1,5 +1,7 @@
 # Gateway maintenance notes
 
+- 2026-12-15 同一 WebAPI 登录只列行情与自选列表权限时，已实测一次沪深模拟下单、撤单成功，零成交。勿要求用户选择真实综合账户。首次接入只同步，另行确认自动模拟范围后才可在原授权命令加 `--futu-cn-simulate`，详情见 [实测与权限边界](docs/Futu_WebAPI_Contract.md#consent-and-discovery) 和 [本地授权步骤](README.md#可选操作--让策略使用模拟账户)。
+
 - 2026-12-15 富途登录或刷新可能改变权限。已开启的运行同步后在权限不足时报告 `auth_required`，发往券商前再校验本次凭证。测试用 `.venv/bin/python -m pytest -q tests/test_futu.py`，见 [WebAPI 说明](docs/Futu_WebAPI_Contract.md)。
 
 - 2026-12-15 只读验收发现模拟账户可查询但授权只列行情和自选列表权限。先用 `doctor` 区分查询结果、交易权限、自选列表写权限和账户范围。禁止用授权开关或下单试权限。详见 [授权字段](docs/Futu_WebAPI_Contract.md#consent-and-discovery) 与 [本人核对步骤](README.md)。

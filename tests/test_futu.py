@@ -9,7 +9,7 @@ import pytest
 from broker_gateway.adapters.futu import FutuBroker
 from broker_gateway.cli import approve_account, build_parser, doctor
 from broker_gateway.config import Settings, read_private, secure_write
-from broker_gateway.errors import AuthenticationRequired, UnknownOrder
+from broker_gateway.errors import AuthenticationRequired, GatewayError, UnknownOrder
 from broker_gateway.execution import ExecutionEngine
 from broker_gateway.store import Store
 
@@ -217,5 +217,124 @@ async def test_write_without_read_only_permits_cancellation(tmp_path):
         assert result["cancel_requested"] is True
         handler.assert_called_once()
         assert handler.call_args.args[0].url.path == "/api/v1.0/sim-trade/123/orders/987/cancel"
+    finally:
+        await broker.close()
+
+
+@pytest.mark.parametrize("scope,denial", [("quote:read quote:write", None), ("quote:read", 403), ("quote:read", 401)])
+async def test_cn_simulation_lifecycle(tmp_path, scope, denial):
+    writes = []
+
+    def cn_simulation_response(request):
+        if request.method == "GET":
+            return simulation_read_response(request)
+        writes.append(request)
+        if denial and len(writes) == 1:
+            return httpx.Response(denial, json={"code": -12006})
+        return httpx.Response(200, json={"ret_code": 0, "data": {"order_id": "987"}})
+
+    broker, settings = broker_with_transport(tmp_path, cn_simulation_response, scope=scope)
+    try:
+        parser = build_parser()
+        selected = await approve_account(settings, parser.parse_args([
+            "select-account", "--account", "12345678901234567",
+        ]), broker)
+        ref = selected["account_ref"]
+        args = parser.parse_args(["authorize", "--account", ref, "--run", "test-run",
+                                  "--symbols", "SZ.000001", "--enable-trading", "--futu-cn-simulate"])
+        await approve_account(settings, args, broker)
+        assert settings.policy(ref)["futu_cn_simulate"] is True
+        engine = ExecutionEngine(settings, Store(tmp_path / "ledger.db"), broker)
+        engine.enable()
+        snapshot = await engine.snapshot(ref)
+        assert snapshot["status"] == "ready" and not writes
+        command = {
+            "command_id": "buy", "operation": "place_order", "run_id": "test-run",
+            "account_ref": ref, "binding_epoch": snapshot["binding_epoch"],
+            "expires_at": (datetime.now(timezone.utc) + timedelta(minutes=1)).isoformat(),
+            "payload": {"symbol": "SZ.000001", "side": "BUY", "quantity": "100", "limit_price": "5"},
+        }
+        path = "/api/v1.0/sim-trade/12345678901234567/orders"
+        result = await engine.handle(command)
+        if denial:
+            assert result["status"] == "rejected"
+            blocked = await engine.snapshot(ref)
+            assert blocked["status"] == "auth_required" and blocked["cash"] == "900"
+            assert (await engine.handle(dict(command, command_id="blocked")))["status"] == "rejected"
+            assert len(writes) == 1 and writes[0].url.path == path
+            await approve_account(settings, args, broker)
+            assert (await engine.snapshot(ref))["status"] == "ready"
+        else:
+            assert result["status"] == "accepted" and result["order_id"] == "987"
+            engine.pause_locally(command)
+            cancel = await engine.handle(dict(command, operation="cancel_order", command_id="cancel",
+                                              payload={"client_order_id": "buy"}))
+            assert cancel["status"] == "accepted" and cancel["result"]["cancel_requested"]
+            assert [r.url.path for r in writes] == [path, path + "/987/cancel"]
+        for request in writes:
+            assert request.method == "POST" and request.url.host == "webapi.futunn.com"
+            assert request.headers["Authorization"] == "Bearer fake-token"
+            assert json.loads(request.content)["market"] == 3
+        events = json.dumps(engine.store.pending_events())
+        assert all(value not in events for value in ("fake-token", "quote:read", "futu_cn_simulate", "futu_write_denied"))
+    finally:
+        await broker.close()
+
+
+@pytest.mark.parametrize("selected,market,copies,scope", [
+    (False, 3, 1, "quote:read"),
+    (True, 1, 1, "quote:read"),
+    (True, 3, 2, "quote:read"),
+    (True, 3, 1, "quote:read accid:*"),
+    (True, 3, 1, "quote:read trade:read"),
+    (True, 3, 1, "trade:read trade:write"),
+    (True, 3, 1, "quote:read extra:read"),
+    (True, 3, 1, "quote:write"),
+    (True, 3, 1, None),
+])
+async def test_cn_simulation_requires_selected_unique_account_and_limited_scope(tmp_path, selected, market, copies, scope):
+    account = {"account_id": "123456", "market_id": market}
+    handler = Mock(return_value=httpx.Response(200, json={"ret_code": 0, "data": {"accounts": [account]}}))
+    broker, settings = broker_with_transport(tmp_path, handler, scope=scope)
+    try:
+        parser = build_parser()
+        if selected:
+            await approve_account(settings, parser.parse_args(["select-account", "--account", "123456"]), broker)
+        before = settings.load()["accounts"]
+        handler.return_value = httpx.Response(200, json={"ret_code": 0, "data": {"accounts": [account] * copies}})
+        args = parser.parse_args(["authorize", "--account", "123456", "--run", "test-run", "--lot-size", "100",
+                                  "--symbols", "HK.00700" if market == 1 else "SZ.000001",
+                                  "--enable-trading", "--futu-cn-simulate"])
+        with pytest.raises(GatewayError):
+            await approve_account(settings, args, broker)
+        assert settings.load()["accounts"] == before
+        assert all(call.args[0].method == "GET" for call in handler.call_args_list)
+    finally:
+        await broker.close()
+
+
+async def test_cn_simulation_rejects_changed_identity(tmp_path):
+    handler = Mock(side_effect=simulation_read_response)
+    broker, settings = broker_with_transport(tmp_path, handler, scope="quote:read quote:write")
+    try:
+        parser = build_parser()
+        await approve_account(settings, parser.parse_args(["select-account", "--account", "12345678901234567"]), broker)
+        args = parser.parse_args(["authorize", "--account", "12345678901234567", "--run", "test-run",
+                                  "--symbols", "SZ.000001", "--enable-trading", "--futu-cn-simulate"])
+        grant = await approve_account(settings, args, broker)
+        policy = settings.policy(grant["account_ref"])
+        payload = {"symbol": "SZ.000001", "side": "BUY", "quantity": "100", "limit_price": "5"}
+        for changed in (dict(policy, environment="REAL"), dict(policy, broker_account_id="999")):
+            with pytest.raises(GatewayError):
+                await broker.place_order(changed, payload, "buy")
+            with pytest.raises(GatewayError):
+                await broker.cancel_order(changed, "987")
+        with pytest.raises(GatewayError):
+            await broker.request("POST", "/api/v1.0/sim-trade/999/orders", policy=policy, body={"market": 3})
+        for scope in ("quote:read accid:*", "trade:read trade:write"):
+            secure_write(settings.oauth_path, dict(read_private(settings.oauth_path), scope=scope))
+            with pytest.raises(GatewayError):
+                await broker.place_order(policy, payload, "buy")
+        assert all(call.args[0].method == "GET" for call in handler.call_args_list)
     finally:
         await broker.close()

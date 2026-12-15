@@ -1,6 +1,6 @@
 # Futu WebAPI adapter evidence
 
-Verified from official documentation on 2026-12-12. This implementation targets the HTTP WebAPI, not the OpenD SDK.
+HTTP WebAPI mappings reviewed on 2026-12-12. The 2026-12-15 simulation check below used the same WebAPI OAuth session as the gateway. OpenD is a separate client.
 
 | Operation | Method and path | Mapping |
 |---|---|---|
@@ -19,13 +19,17 @@ Order status: 1 pending, 2 submitted, 3 partial, 4 filled, 5 cancelled, 6 reject
 
 ### Consent and discovery
 
-The local `doctor` command separates the outcome of a simulation account lookup from the scopes returned by OAuth. The [OAuth guide](https://open.futunn.com/zh-cn/api/overview/getting-started) defines space-separated labels. Use exact matches for `quote:read`, `quote:write` (watchlist edits), `trade:read` and `trade:write`. Omitted or empty scopes give unknown values. Never expose account selectors or raw scopes. On 2026-12-15 we observed a successful simulation account query even though the locally recorded grant listed only quote permissions. This cannot establish the right to place simulation orders.
+The local `doctor` command reports the simulation lookup result separately from the [OAuth scopes](https://open.futunn.com/zh-cn/api/overview/getting-started). The gateway matches space-separated scopes exactly. Omitted or empty scopes give unknown values. Keep token contents, account selectors and scope details local.
 
-For a new local trading grant the gateway requires both trading scopes, including the [simulation order permission](https://open.futunn.com/zh-cn/api/sim-trade/input-order). The user must separately verify the scope of covered accounts on the official consent page. Never assume that the availability of a simulation account or an omitted account selector isolates write access to that account.
+The [authorization FAQ](https://open.futunn.com/zh-cn/api/qa/common) describes unified accounts on the consent page. Do not select a real account to obtain simulation access. The [simulation account list](https://open.futunn.com/zh-cn/api/sim-trade/account-list) uses the logged-in identity and takes no account ID. The adapter filters supported markets. A local empty list may reflect this filter. A shares use `market_id=3`.
 
-The [Futu authorization FAQ](https://open.futunn.com/zh-cn/api/qa/common) describes selecting unified accounts at consent. A read scope limits permitted operations. It does not isolate paper accounts. Stop a simulation-only trial if consent includes real accounts or the scope is unclear. After consent, [the simulation account endpoint](https://open.futunn.com/zh-cn/api/sim-trade/account-list) uses `trade:read` and the logged-in identity. It takes no account ID. `market_id=3` denotes A shares. The local adapter filters supported markets, so an empty local list need not imply an empty response from Futu.
+Futu documents `trade:read` for the account list and `trade:write` for [submission](https://open.futunn.com/zh-cn/api/sim-trade/input-order) and [cancellation](https://open.futunn.com/zh-cn/api/sim-trade/cancel-order). On 2026-12-15 an owner-approved, standalone test used the gateway's existing WebAPI Bearer authorization for a matched CN simulation account. The login reported only `quote:read` and `quote:write` (watchlist edits). Lookup succeeded. One limit order and its cancellation returned HTTP 200 and `ret_code=0` with matching order IDs. Two reads confirmed status 5 and zero fills. This observation applies to that session and account. It establishes neither future access nor the safety of treating a token as read-only.
 
-When an enabled account loses its trading scopes, its fresh cash, positions and orders continue to reconcile. The snapshot reports `auth_required` and the execution engine withdraws new-order readiness. A pending unknown result still takes precedence. After refresh, the HTTP adapter checks the scopes of the actual token before sending an order or cancellation. A known-order cancellation still needs broker write access even if local new-order permission is paused.
+### Local execution policy
+
+- Existing grants, other markets and the default `authorize --enable-trading` path require both trading scopes for new orders. Known-order cancellation on this path requires `trade:write`.
+- Adding `--futu-cn-simulate` locally requires an exact match to an already selected Futu `SIMULATE/CN` account and a login containing only `quote:read`, optionally with `quote:write`. Extra scopes, account selectors and missing scopes fail this check. The grant permits only the matched account's simulation order and cancellation endpoints. The configured run, expiry, symbol list, limits and command checks remain in force.
+- Recheck the current token after refresh and before each write. A denied write (HTTP 401 or 403) in this explicit CN mode pauses new orders until local reauthorization. Never retry the submission automatically. Continue reconciliation when reads succeed. A known-order cancellation can still be requested subject to broker authentication, current identity and command checks. A pending unknown result takes precedence over readiness.
 
 Official sources:
 

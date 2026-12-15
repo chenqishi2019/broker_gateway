@@ -7,7 +7,7 @@ Validated configuration / JSON protocol data / typed method parameters; never ac
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract
-For Futu authorize, require both confirmed trade:read and trade:write after listing simulation accounts, before modifying policy. Missing grants require local review. This does not restrict read-only selection or prove simulation-only account coverage.
+Require one exact account match. Standard Futu authorization checks trade:read and trade:write after listing simulation accounts. Explicit --futu-cn-simulate requires an already selected, matching SIMULATE/CN account from Futu market 3 with a quote-only login. Store futu_cn_simulate=true locally for that grant only. Keep previous policies on failures. A successful local authorize clears a previous broker denial. Read-only selection never enables new orders.
 Follow docs/Protocol.md and docs/Architecture_Overview_Diagram.md. Local permissions and live connection lease are mandatory before brokerage mutations. Persist command identity before mutation; UNKNOWN is never automatically resubmitted.
 
 ## SQL schema

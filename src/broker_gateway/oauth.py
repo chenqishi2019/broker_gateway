@@ -64,6 +64,10 @@ class OAuthSession:
             "account_scope": account_scope,
         }
 
+    def quote_only_login(self) -> bool:
+        """Identify the tested login profile, independently of local trade approval."""
+        return "quote:read" in self._scopes and self._scopes <= {"quote:read", "quote:write"}
+
     async def register(self) -> dict:
         data = read_private(self.path)
         if not data.get("client_id"):

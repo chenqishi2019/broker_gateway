@@ -7,7 +7,7 @@ from urllib.parse import quote
 
 import httpx
 
-from ..config import account_reference, decimal_value, utc_now
+from ..config import account_reference, decimal_value, parse_time, utc_now
 from ..errors import AuthenticationRequired, BrokerRejected, GatewayError, UnknownOrder
 from ..oauth import FUTU_HOST, OAuthSession
 
@@ -45,23 +45,54 @@ class FutuBroker:
     name = "futu"
 
     def __init__(self, settings, client: httpx.AsyncClient | None = None):
+        self.settings = settings
         self.client = client or httpx.AsyncClient(timeout=15, follow_redirects=False)
         self.oauth = OAuthSession(settings, self.client)
 
-    async def request(self, method: str, path: str, *, params=None, body=None, before_submit=None) -> dict:
+    def _allows_write(self, policy: dict, *, cancel: bool = False) -> bool:
+        if policy.get("environment", "SIMULATE") != "SIMULATE" or policy.get("broker", self.name) != self.name:
+            return False
+        if not policy.get("futu_cn_simulate"):
+            scopes = self.oauth.trade_permissions()
+            return bool(scopes["trade_write"] and (cancel or scopes["trade_read"]))
+
+        account_id = policy["broker_account_id"]
+        ref = account_reference(self.name, account_id)
+        if (policy["futu_cn_simulate"] is not True or not self.oauth.quote_only_login()
+                or policy.get("broker") != self.name or policy.get("environment") != "SIMULATE"
+                or policy.get("market") != "CN" or not re.fullmatch(r"[1-9][0-9]{0,19}", account_id)
+                or policy.get("account_ref") != ref or not policy.get("allowed_run_id")
+                or self.settings.policy(ref) != policy):
+            return False
+        # Pausing new orders must not strand a known order from the same binding.
+        return cancel or bool(policy.get("execution_enabled") and not policy.get("futu_write_denied")
+                              and policy.get("authorization_expires_at")
+                              and parse_time(policy["authorization_expires_at"]) > datetime.now(timezone.utc))
+
+    async def request(self, method: str, path: str, *, params=None, body=None, before_submit=None, policy=None) -> dict:
+        if not re.fullmatch(r"/api/v1\.0/sim-trade/(?:accounts|[1-9][0-9]{0,19}/[a-z-]+(?:/[a-zA-Z0-9_-]+/cancel)?)", path):
+            raise GatewayError("only simulation API routes are supported")
         try:
             token = await self.oauth.access_token()
         except httpx.HTTPError:
             raise GatewayError("broker token refresh temporarily unavailable") from None
         if method != "GET":
-            scopes = self.oauth.trade_permissions()
-            if not scopes["trade_write"] or (not path.endswith("/cancel") and not scopes["trade_read"]):
+            cancel = path.endswith("/cancel")
+            if not policy or not self._allows_write(policy, cancel=cancel):
                 raise AuthenticationRequired("Futu trading permission is missing or unknown")
+            route = re.fullmatch(r"/api/v1\.0/sim-trade/([1-9][0-9]{0,19})/orders(?:/[1-9][0-9]*/cancel)?", path)
+            if (method != "POST" or not route or route[1] != policy["broker_account_id"]
+                    or not body or MARKETS.get(body.get("market")) != policy["market"]):
+                raise GatewayError("mutation does not match the selected simulation account")
         try:
             if before_submit is not None:
                 before_submit()
             response = await self.client.request(method, FUTU_HOST + path, params=params, json=body, headers={"Authorization": "Bearer " + token})
             if response.status_code in (401, 403):
+                if method == "POST" and policy.get("futu_cn_simulate"):
+                    ref = policy["account_ref"]
+                    if self.settings.policy(ref) == policy:
+                        self.settings.set_policy(ref, dict(policy, execution_enabled=False, futu_write_denied=True))
                 raise AuthenticationRequired("broker authorization is unavailable")
             if response.status_code >= 500 or response.status_code in (301, 302, 307, 308):
                 raise UnknownOrder("broker response is inconclusive")
@@ -84,9 +115,10 @@ class FutuBroker:
         return [{"account_ref": account_reference(self.name, str(row["account_id"])), "broker_account_id": str(row["account_id"]), "broker": self.name, "environment": "SIMULATE", "market": MARKETS[row["market_id"]], "market_id": row["market_id"], "name": row.get("account_title", "Paper account")} for row in rows if row.get("market_id") in MARKETS]
 
     async def snapshot(self, policy: dict, history_since: str | None = None) -> dict:
-        account = next((row for row in await self.list_accounts() if row["broker_account_id"] == policy["broker_account_id"]), None)
-        if account is None or account["market"] != policy["market"]:
+        matches = [row for row in await self.list_accounts() if row["broker_account_id"] == policy["broker_account_id"]]
+        if len(matches) != 1 or matches[0]["market"] != policy["market"]:
             raise AuthenticationRequired("selected simulation account is no longer available")
+        account = matches[0]
         path = "/api/v1.0/sim-trade/" + quote(account["broker_account_id"], safe="")
         funds = (await self.request("GET", path + "/cash-info"))["data"]
         raw_positions = (await self.request("GET", path + "/positions", params={"market": account["market_id"]}))["data"]["positions"]
@@ -100,8 +132,7 @@ class FutuBroker:
             raise GatewayError("broker account changed while reading; retry synchronization")
         cash = str(max(decimal_value(funds["balance"]) - decimal_value(funds["hold"]), 0))
         snapshot = dict(account, cash=cash, cash_balance=funds["balance"], frozen_cash=funds["hold"], total_assets=funds["total_asset"], positions=positions, orders=orders, as_of=utc_now(), cumulative_fills_only=True)
-        scopes = self.oauth.trade_permissions()
-        if policy.get("execution_enabled") and not (scopes["trade_read"] and scopes["trade_write"]):
+        if policy.get("futu_write_denied") or (policy.get("execution_enabled") and not self._allows_write(policy)):
             snapshot["status"] = "auth_required"
         return snapshot
 
@@ -130,12 +161,12 @@ class FutuBroker:
         market_id = next(key for key, value in MARKETS.items() if value == policy["market"])
         symbol = normalize_symbol(payload["symbol"], policy["market"])
         body = {"market": market_id, "symbol": symbol, "order_type": 1, "order_side": 1 if payload["side"] == "BUY" else 2, "qty": payload["quantity"], "price": payload["limit_price"], "text": "bgw:" + command_id}
-        result = (await self.request("POST", f"/api/v1.0/sim-trade/{quote(policy['broker_account_id'], safe='')}/orders", body=body, before_submit=before_submit))["data"]
+        result = (await self.request("POST", f"/api/v1.0/sim-trade/{quote(policy['broker_account_id'], safe='')}/orders", body=body, before_submit=before_submit, policy=policy))["data"]
         return {"order_id": str(result["order_id"]), "status": "accepted"}
 
     async def cancel_order(self, policy: dict, order_id: str, before_submit=None) -> dict:
         market_id = next(key for key, value in MARKETS.items() if value == policy["market"])
-        result = (await self.request("POST", f"/api/v1.0/sim-trade/{quote(policy['broker_account_id'], safe='')}/orders/{quote(order_id, safe='')}/cancel", body={"market": market_id}, before_submit=before_submit))["data"]
+        result = (await self.request("POST", f"/api/v1.0/sim-trade/{quote(policy['broker_account_id'], safe='')}/orders/{quote(order_id, safe='')}/cancel", body={"market": market_id}, before_submit=before_submit, policy=policy))["data"]
         # Cancel acceptance is not a terminal order result; poll the order.
         return {"order_id": str(result["order_id"]), "status": "accepted", "cancel_requested": True}
 

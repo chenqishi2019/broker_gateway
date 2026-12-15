@@ -57,7 +57,8 @@ class ExecutionEngine:
         normal_status = "auth_required" if needs_auth else ("ready" if policy.get("execution_enabled") and policy.get("allowed_run_id") else "paused")
         status = "error" if unresolved else normal_status
         snapshot["orders"] = [row for row in orders if row.get("status") in (1, 2, 3)]
-        snapshot.update(account_ref=account_ref, allowed_run_id=policy.get("allowed_run_id"), binding_epoch=policy.get("binding_epoch", 1), policy=policy, status=status)
+        public_policy = {k: v for k, v in policy.items() if k not in ("futu_cn_simulate", "futu_write_denied")}
+        snapshot.update(account_ref=account_ref, allowed_run_id=policy.get("allowed_run_id"), binding_epoch=policy.get("binding_epoch", 1), policy=public_policy, status=status)
         # The platform must receive the new holdings before a terminal command
         # clears its outstanding-order gate. Events are durably sequenced.
         self.store.emit("account_snapshot", snapshot)

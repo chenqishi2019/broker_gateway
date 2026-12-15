@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Keep a Settings reference for checking the current private policy and persisting broker denials for explicit CN simulation grants.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract
