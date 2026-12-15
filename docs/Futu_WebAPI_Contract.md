@@ -19,6 +19,10 @@ Order status: 1 pending, 2 submitted, 3 partial, 4 filled, 5 cancelled, 6 reject
 
 ### Consent and discovery
 
+The local `doctor` command separates the outcome of a simulation account lookup from the scopes returned by OAuth. The [OAuth guide](https://open.futunn.com/zh-cn/api/overview/getting-started) defines space-separated labels. Use exact matches for `quote:read`, `quote:write` (watchlist edits), `trade:read` and `trade:write`. Omitted or empty scopes give unknown values. Never expose account selectors or raw scopes. On 2026-12-15 we observed a successful simulation account query even though the locally recorded grant listed only quote permissions. This cannot establish the right to place simulation orders.
+
+For a new local trading grant the gateway requires both trading scopes, including the [simulation order permission](https://open.futunn.com/zh-cn/api/sim-trade/input-order). The user must separately verify the scope of covered accounts on the official consent page. Never assume that the availability of a simulation account or an omitted account selector isolates write access to that account.
+
 The [Futu authorization FAQ](https://open.futunn.com/zh-cn/api/qa/common) describes selecting unified accounts at consent. A read scope limits permitted operations. It does not isolate paper accounts. Stop a simulation-only trial if consent includes real accounts or the scope is unclear. After consent, [the simulation account endpoint](https://open.futunn.com/zh-cn/api/sim-trade/account-list) uses `trade:read` and the logged-in identity. It takes no account ID. `market_id=3` denotes A shares. The local adapter filters supported markets, so an empty local list need not imply an empty response from Futu.
 
 Official sources:

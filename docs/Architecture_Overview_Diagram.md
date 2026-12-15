@@ -10,6 +10,8 @@
                                                   └─ FutuBroker（仅模拟）
                                                        ↔ 富途官方 HTTP API
 本地 CLI → 用户券商 PKCE 授权 → 私有 OAuth 文件
+本地 doctor → 模拟账户查询 → 当前凭证的权限摘要（仅本机）
+本地 authorize → 富途查询及写权限检查 → 运行授权及限额
 本地 CLI → 选择账户/授权运行/暂停 → 私有配置文件
 MockBroker → 仅本地软件测试（不能当作券商模拟）
 ```

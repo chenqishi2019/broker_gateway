@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+After a successful Futu simulation account query, add `broker_scopes` from OAuthSession.trade_permissions. Omit on query failure or Mock. The check never submits a test order, changes account selection or enables execution.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract

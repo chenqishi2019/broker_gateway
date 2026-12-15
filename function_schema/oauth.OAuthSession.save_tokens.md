@@ -7,6 +7,7 @@ Validated configuration / JSON protocol data / typed method parameters; never ac
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract
+Only store the scope from this token response. A missing scope cannot establish an earlier grant for a new token.
 Follow docs/Protocol.md and docs/Architecture_Overview_Diagram.md. Local permissions and live connection lease are mandatory before brokerage mutations. Persist command identity before mutation; UNKNOWN is never automatically resubmitted.
 
 ## SQL schema

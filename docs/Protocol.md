@@ -4,6 +4,8 @@ Transport: WSS, except loopback WS in development. No redirects. Credential-free
 
 ## Authentication
 
+The Futu CLI checks the scopes of the token used for the simulation account query before accepting a local trading grant. OAuth scopes, account selectors and the local diagnostic report never travel over WSS. The existing device pairing and execution policy remain independent of this check.
+
 - Client: `{"type":"pair","protocol":1,"code":"<one-time-code>","name":"device"}`.
 - Server: `{"type":"paired","gateway_id":"...","device_token":"...","expires_at":"...","owner":{...}}`.
 - Client stores credentials durably, then sends `{"type":"pair_ack"}`.

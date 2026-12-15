@@ -46,6 +46,23 @@ class OAuthSession:
         self.path = settings.oauth_path
         self.client = client or httpx.AsyncClient(timeout=15, follow_redirects=False)
         self.lock = asyncio.Lock()
+        self._scopes: frozenset[str] = frozenset()
+
+    def trade_permissions(self) -> dict:
+        """Summarize the most recent request's token without exposing account IDs."""
+        scopes = self._scopes
+        account_scope = "unspecified"
+        if "accid:*" in scopes:
+            account_scope = "all_authorized"
+        elif any(item.startswith("accid:") and item[6:].isdigit() for item in scopes):
+            account_scope = "specified"
+        return {
+            "quote_read": "quote:read" in scopes if scopes else None,
+            "quote_write": "quote:write" in scopes if scopes else None,
+            "trade_read": "trade:read" in scopes if scopes else None,
+            "trade_write": "trade:write" in scopes if scopes else None,
+            "account_scope": account_scope,
+        }
 
     async def register(self) -> dict:
         data = read_private(self.path)
@@ -65,7 +82,7 @@ class OAuthSession:
     def save_tokens(self, data: dict, tokens: dict, initial: bool = False) -> None:
         if not tokens.get("access_token"):
             raise AuthenticationRequired("broker authorization must be renewed locally")
-        data.update(access_token=tokens["access_token"], expires_at=time.time() + int(tokens.get("expires_in", 7200)), scope=tokens.get("scope", data.get("scope", "")))
+        data.update(access_token=tokens["access_token"], expires_at=time.time() + int(tokens.get("expires_in", 7200)), scope=tokens.get("scope", ""))
         if initial:
             if not tokens.get("refresh_token"):
                 raise AuthenticationRequired("missing broker refresh token")
@@ -74,17 +91,20 @@ class OAuthSession:
 
     async def access_token(self) -> str:
         async with self.lock:
+            self._scopes = frozenset()
             data = read_private(self.path)
-            if data.get("access_token") and data.get("expires_at", 0) > time.time() + 60:
-                return data["access_token"]
-            if not data.get("refresh_token") or data.get("refresh_expires_at", 0) <= time.time():
-                raise AuthenticationRequired("run login-futu locally to authorize the broker")
-            response = await self.client.post(f"{FUTU_HOST}/oauth2/token", data={
-                "grant_type": "refresh_token", "refresh_token": data["refresh_token"], "client_id": data["client_id"],
-            })
-            if response.status_code != 200:
-                raise AuthenticationRequired("broker authorization must be renewed locally")
-            self.save_tokens(data, response.json())
+            if not data.get("access_token") or data.get("expires_at", 0) <= time.time() + 60:
+                if not data.get("refresh_token") or data.get("refresh_expires_at", 0) <= time.time():
+                    raise AuthenticationRequired("run login-futu locally to authorize the broker")
+                response = await self.client.post(f"{FUTU_HOST}/oauth2/token", data={
+                    "grant_type": "refresh_token", "refresh_token": data["refresh_token"], "client_id": data["client_id"],
+                })
+                if response.status_code != 200:
+                    raise AuthenticationRequired("broker authorization must be renewed locally")
+                self.save_tokens(data, response.json())
+            scope = data.get("scope")
+            if isinstance(scope, str):
+                self._scopes = frozenset(scope.split())
             return data["access_token"]
 
     async def login(self) -> None:

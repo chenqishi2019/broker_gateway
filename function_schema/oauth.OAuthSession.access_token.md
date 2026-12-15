@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Update the session's permissions from the same cached or refreshed token used for the request. Clear prior permissions on failure.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract

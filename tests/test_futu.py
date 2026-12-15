@@ -1,12 +1,14 @@
 import json
 import time
+from unittest.mock import MagicMock, Mock
 
 import httpx
 import pytest
 
 from broker_gateway.adapters.futu import FutuBroker
+from broker_gateway.cli import approve_account, build_parser, doctor
 from broker_gateway.config import Settings, read_private, secure_write
-from broker_gateway.errors import UnknownOrder
+from broker_gateway.errors import AuthenticationRequired, UnknownOrder
 
 
 def broker_with_transport(tmp_path, handler):
@@ -83,4 +85,65 @@ async def test_pkce_refresh_preserves_refresh_expiry(tmp_path):
     after = read_private(settings.oauth_path)
     assert after["refresh_token"] == before["refresh_token"]
     assert after["refresh_expires_at"] == before["refresh_expires_at"]
+    assert broker.oauth.trade_permissions()["trade_write"] is False
     await broker.close()
+
+
+@pytest.mark.parametrize("scope,read,write,coverage", [
+    ("trade:read trade:write_extra accid:123456", True, False, "specified"),
+    ("trade:write", False, True, "unspecified"),
+    ("trade:read trade:write accid:123456", True, True, "specified"),
+    ("quote:read quote:write", False, False, "unspecified"),
+    ("trade:read accid:*", True, False, "all_authorized"),
+    ("", None, None, "unspecified"),
+    (None, None, None, "unspecified"),
+])
+async def test_doctor_scope_and_local_authorization(tmp_path, monkeypatch, scope, read, write, coverage):
+    monkeypatch.setattr("broker_gateway.cli.connect_socket", MagicMock())
+    handler = Mock(return_value=httpx.Response(200, json={
+        "ret_code": 0, "data": {"accounts": [{"account_id": "123456", "market_id": 3}]},
+    }))
+    broker, settings = broker_with_transport(tmp_path, handler)
+    secure_write(settings.oauth_path, dict(read_private(settings.oauth_path), scope=scope))
+    try:
+        result = await doctor(settings, broker)
+        assert result["broker_auth"] == "ok"
+        assert result["broker_scopes"] == {
+            "quote_read": scope.startswith("quote:") if scope else None,
+            "quote_write": scope.startswith("quote:") if scope else None,
+            "trade_read": read, "trade_write": write, "account_scope": coverage,
+        }
+        assert all(value not in json.dumps(result) for value in ("fake-token", "fake-refresh", "123456", "accid:"))
+        parser = build_parser()
+        selected = await approve_account(settings, parser.parse_args(["select-account", "--account", "123456"]), broker)
+        ref = selected["account_ref"]
+        before = settings.policy(ref)
+        assert not before["execution_enabled"]
+        args = parser.parse_args(["authorize", "--account", ref, "--run", "test-run",
+                                  "--symbols", "SH.600000", "--enable-trading"])
+        if read and write:
+            await approve_account(settings, args, broker)
+            assert settings.policy(ref)["execution_enabled"]
+        else:
+            with pytest.raises(AuthenticationRequired, match="trade:write"):
+                await approve_account(settings, args, broker)
+            assert settings.policy(ref) == before
+        assert all(call.args[0].method == "GET" and call.args[0].url.path == "/api/v1.0/sim-trade/accounts"
+                   for call in handler.call_args_list)
+    finally:
+        await broker.close()
+
+
+@pytest.mark.parametrize("initial", [False, True])
+async def test_new_token_without_scope_does_not_reuse_grant(tmp_path, initial):
+    broker, settings = broker_with_transport(tmp_path, Mock())
+    try:
+        data = dict(read_private(settings.oauth_path), scope="trade:read trade:write")
+        secure_write(settings.oauth_path, data)
+        await broker.oauth.access_token()
+        assert broker.oauth.trade_permissions()["trade_write"] is True
+        broker.oauth.save_tokens(data, {"access_token": "other", "refresh_token": "new"}, initial=initial)
+        await broker.oauth.access_token()
+        assert broker.oauth.trade_permissions()["trade_write"] is None
+    finally:
+        await broker.close()

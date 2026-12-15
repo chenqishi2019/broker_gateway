@@ -67,6 +67,13 @@ async def approve_account(settings: Settings, args, broker) -> dict:
     policy = {key: account[key] for key in ("account_ref", "broker_account_id", "broker", "environment", "market")}
     policy.update(allowed_run_id=None, execution_enabled=False, binding_epoch=1)
     if args.command == "authorize":
+        if isinstance(broker, FutuBroker):
+            permissions = broker.oauth.trade_permissions()
+            if not permissions["trade_read"] or not permissions["trade_write"]:
+                raise AuthenticationRequired(
+                    "未确认富途查询和模拟下单权限。本次未修改本地授权。请运行 doctor，"
+                    "核对 trade:read、trade:write 和账户范围。"
+                )
         if not 1 <= args.days <= 30:
             raise GatewayError("authorization must expire within 1–30 days and use a positive binding epoch")
         if previous.get("allowed_run_id") not in (None, args.run):
@@ -104,6 +111,9 @@ async def doctor(settings: Settings, broker) -> dict:
         report["broker_auth"] = "ok"
     except Exception:
         report["broker_auth"] = "unavailable"
+    else:
+        if isinstance(broker, FutuBroker):
+            report["broker_scopes"] = broker.oauth.trade_permissions()
     return report
 
 
