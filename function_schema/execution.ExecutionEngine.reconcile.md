@@ -4,6 +4,9 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Invalid CN fill quantities or average prices leave both placement and cancellation unresolved until a valid report arrives.
+An interrupted cancellation needs a terminal target report before automatic recovery. Reject conflicts between broker IDs and gateway remarks.
+Persist UNKNOWN for ambiguous or contradictory order reports until a unique consistent report arrives. Preserve confirmed order ID and cumulative fill for recovery. Missing accepted orders stay reserved.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract

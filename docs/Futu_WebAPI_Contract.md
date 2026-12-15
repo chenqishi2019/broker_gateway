@@ -10,12 +10,14 @@ HTTP WebAPI mappings reviewed on 2026-12-12. The 2026-12-15 simulation check bel
 | Account list | GET `/api/v1.0/sim-trade/accounts` | data.accounts, account_id as full string; market_id 1 HK / 3 CN / 100 US |
 | Cash | GET `/api/v1.0/sim-trade/{acc_id}/cash-info` | balance minus hold as available cash; max_power_long not used |
 | Positions | GET `/api/v1.0/sim-trade/{acc_id}/positions?market=...` | qty, qty_avbl, cost_price, mv |
-| Today orders | GET `/api/v1.0/sim-trade/{acc_id}/orders?market=...` | order_id, status, cum_qty, avg_fill_price, text |
+| Today orders | GET `/api/v1.0/sim-trade/{acc_id}/orders?market=...` | order_id, status, symbol, side (1 buy, 2 sell), qty, price, cum_qty, avg_fill_price, text |
 | History | GET `/api/v1.0/sim-trade/{acc_id}/history-orders` | market, time_begin/time_end Unix microseconds; page_size, top-level pagination.next_key/has_more |
 | Limit order | POST `/api/v1.0/sim-trade/{acc_id}/orders` | market, symbol, order_type=1, order_side=1/2, qty and price strings, text marker |
 | Cancel | POST `/api/v1.0/sim-trade/{acc_id}/orders/{order_id}/cancel` | body.market; response only acknowledges cancellation request |
 
 Order status: 1 pending, 2 submitted, 3 partial, 4 filled, 5 cancelled, 6 rejected, 7 partial/cancelled. Position market and order market are different enum domains; the adapter uses the selected account's market_id for requests. The account listing is rechecked during every snapshot; no real account routes exist in this adapter.
+
+Simulation write receipts require a positive numeric order ID matching the cancellation route. A cancel receipt must identify the target order. Missing or mismatched receipts become UNKNOWN. Overlapping current and historical reports are counted once by order ID. If their status, identity, quantities or nonzero-fill average prices disagree, reconciliation waits for a consistent read. For CN simulation, a cumulative fill must be an integer number of shares, with a finite positive average price whenever shares have traded. See [order reservations](Protocol.md#order-reservations).
 
 ### Consent and discovery
 

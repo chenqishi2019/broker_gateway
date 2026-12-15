@@ -338,3 +338,32 @@ async def test_cn_simulation_rejects_changed_identity(tmp_path):
         assert all(call.args[0].method == "GET" for call in handler.call_args_list)
     finally:
         await broker.close()
+
+
+async def test_receipt_and_history_identity(tmp_path):
+    report = {"order_id": "123", "status": 2, "side": 1, "symbol": "000001", "qty": "100", "cum_qty": "0", "price": "10.00"}
+    filled = dict(report, status=4, cum_qty="100", avg_fill_price="9.80")
+    responses = [{}, {"order_id": None}, {"order_id": "0"}, {"order_id": "bad"}, {"order_id": "999"},
+                 {"orders": [report]}, {"orders": [dict(report, price="10")]},
+                 {"orders": [report]}, {"orders": [dict(report, status=5)]},
+                 {"orders": [filled]}, {"orders": [dict(filled, avg_fill_price="9.8")]},
+                 {"orders": [filled]}, {"orders": [dict(filled, avg_fill_price="9.79")]}]
+    handler = Mock(side_effect=[httpx.Response(200, json={"ret_code": 0, "data": data}) for data in responses])
+    broker, _ = broker_with_transport(tmp_path, handler, scope="trade:read trade:write")
+    policy = {"market": "CN", "broker_account_id": "123"}
+    payload = {"symbol": "SZ.000001", "side": "BUY", "quantity": "100", "limit_price": "10"}
+    try:
+        for i in range(4):
+            with pytest.raises(UnknownOrder):
+                await broker.place_order(policy, payload, f"bad-{i}")
+        with pytest.raises(UnknownOrder):
+            await broker.cancel_order(policy, "123")
+        since = (datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat()
+        assert len(await broker.list_orders(policy, since)) == 1
+        with pytest.raises(GatewayError, match="disagree"):
+            await broker.list_orders(policy, since)
+        assert len(await broker.list_orders(policy, since)) == 1
+        with pytest.raises(GatewayError, match="disagree"):
+            await broker.list_orders(policy, since)
+    finally:
+        await broker.close()

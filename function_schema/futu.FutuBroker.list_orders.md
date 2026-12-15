@@ -4,6 +4,8 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+For filled quantities, compare reported average fill prices numerically across current and historical rows. Conflicts invalidate synchronization.
+Merge matching IDs across current and history endpoints. Fail closed for invalid IDs, conflicting order data or unsupported statuses.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract

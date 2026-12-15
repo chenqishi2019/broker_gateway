@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from .adapters.futu import normalize_symbol
 from .config import decimal_value, parse_time, utc_now
 from .errors import AuthenticationRequired, BrokerRejected, GatewayError, UnknownOrder
+from .reservations import check_report, order_resources, settlement_observations, validated_fill
 
 
 class ExecutionEngine:
@@ -45,6 +46,15 @@ class ExecutionEngine:
         if require_synced and account_ref not in self.synced:
             raise GatewayError("account must be reconciled before execution")
 
+    def _annotate_settlement(self, snapshot: dict, commands: list[dict]) -> None:
+        day = datetime.now(ZoneInfo("Asia/Shanghai")).date().isoformat()
+        observations = settlement_observations(snapshot, commands)
+        floors = self.store.unsettled_quantities(snapshot["account_ref"], day, observations)
+        snapshot["positions"] = [
+            dict(p, unsettled_qty=str(min(int(decimal_value(p["qty"])), floors[p["stock_id"]])))
+            for p in snapshot["positions"]
+        ]
+
     async def snapshot(self, account_ref: str) -> dict:
         policy = self.settings.policy(account_ref)
         commands = self.store.commands(account_ref, unresolved_only=True)
@@ -57,16 +67,26 @@ class ExecutionEngine:
         normal_status = "auth_required" if needs_auth else ("ready" if policy.get("execution_enabled") and policy.get("allowed_run_id") else "paused")
         status = "error" if unresolved else normal_status
         snapshot["orders"] = [row for row in orders if row.get("status") in (1, 2, 3)]
-        public_policy = {k: v for k, v in policy.items() if k not in ("futu_cn_simulate", "futu_write_denied")}
+        public_policy = {k: v for k, v in policy.items() if k not in ("futu_cn_simulate", "futu_write_denied", "order_reservations", "expiry_verification")}
+        if policy["environment"] == "SIMULATE" and policy["market"] == "CN":
+            public_policy["order_reservations"] = True
+            public_policy["expiry_verification"] = True
         snapshot.update(account_ref=account_ref, allowed_run_id=policy.get("allowed_run_id"), binding_epoch=policy.get("binding_epoch", 1), policy=public_policy, status=status)
+        if public_policy.get("order_reservations"):
+            self._annotate_settlement(snapshot, commands)
         # The platform must receive the new holdings before a terminal command
         # clears its outstanding-order gate. Events are durably sequenced.
-        self.store.emit("account_snapshot", snapshot)
+        seq = self.store.emit("account_snapshot", snapshot)
         await self.reconcile(account_ref, orders)
-        unresolved = any(row["state"] in ("unknown", "submitting") for row in self.store.commands(account_ref, True))
+        remaining = self.store.commands(account_ref, True)
+        unresolved = any(row["state"] in ("unknown", "submitting") for row in remaining)
         final_status = "error" if unresolved else normal_status
-        if final_status != status:
+        # A changed command result needs a following snapshot even when the
+        # account remained ready (partial fills, cancellations, new receipts).
+        if final_status != status or self.store.last_seq() != seq:
             snapshot["status"] = final_status
+            if public_policy.get("order_reservations"):
+                self._annotate_settlement(snapshot, remaining)
             self.store.emit("account_snapshot", snapshot)
         if unresolved or needs_auth:
             self.synced.discard(account_ref)
@@ -75,6 +95,7 @@ class ExecutionEngine:
         return snapshot
 
     async def reconcile(self, account_ref: str, orders: list[dict]) -> None:
+        cn = self.settings.policy(account_ref)["market"] == "CN"
         for row in self.store.commands(account_ref, unresolved_only=True):
             command = json.loads(row["command_json"])
             if command["operation"] not in ("place_order", "cancel_order"):
@@ -86,12 +107,25 @@ class ExecutionEngine:
                 if target and target["account_ref"] == account_ref and target["run_id"] == command["run_id"]:
                     order_id = json.loads(target["result_json"] or "{}").get("order_id")
             matches = [order for order in orders if (order_id and str(order["order_id"]) == str(order_id)) or (command["operation"] == "place_order" and order.get("text") == "bgw:" + row["command_id"])]
-            matches = list({str(order["order_id"]): order for order in matches}.values())
-            if len(matches) != 1:
+            if not matches:
                 continue
             order = matches[0]
             status = {1: "accepted", 2: "accepted", 3: "accepted", 4: "filled", 5: "cancelled", 6: "rejected", 7: "cancelled"}.get(order.get("status"))
-            if not status:
+            try:
+                if len(matches) != 1 or not status:
+                    raise GatewayError("ambiguous broker order report")
+                if command["operation"] == "cancel_order" and status == "accepted" and row["state"] != "accepted":
+                    # A working target alone cannot confirm a lost cancel receipt.
+                    continue
+                if cn and command["operation"] == "place_order":
+                    marker = order.get("text") or ""
+                    if marker.startswith("bgw:") and marker != "bgw:" + row["command_id"]:
+                        raise GatewayError("broker order marker conflicts with confirmed ID")
+                    check_report(command["payload"], previous, order)
+                elif cn:
+                    validated_fill(order)
+            except GatewayError:
+                self.store.finish_command(row["command_id"], dict(previous, command_id=row["command_id"], status="unknown", error="broker order requires reconciliation"))
                 continue
             result = {"command_id": row["command_id"], "status": status, "order_id": str(order["order_id"]), "result": {"filled_qty": str(order.get("cum_qty", "0")), "avg_fill_price": str(order.get("avg_fill_price", "0")), "quantity": str(order.get("qty", "0")), "partial": order.get("status") in (3, 7), "cumulative_fills_only": True}}
             self.store.finish_command(row["command_id"], result)
@@ -127,9 +161,9 @@ class ExecutionEngine:
                 if command["operation"] == "place_order":
                     if not policy.get("execution_enabled"):
                         raise GatewayError("local execution is paused")
-                    if self.store.commands(command["account_ref"], True):
-                        raise GatewayError("an unresolved or working order blocks additional orders")
                     snapshot = await self.snapshot(command["account_ref"])
+                    if snapshot["status"] != "ready":
+                        raise GatewayError("account must be authorized and reconciled before execution")
                     notional = self.validate_order(command, policy, snapshot)
                 zone = {"CN": "Asia/Shanghai", "HK": "Asia/Hong_Kong", "US": "America/New_York"}[policy["market"]]
                 day = datetime.now(ZoneInfo(zone)).date().isoformat()
@@ -146,6 +180,9 @@ class ExecutionEngine:
                 if command["operation"] in ("place_order", "cancel_order") and result["status"] in ("filled", "cancelled"):
                     try:
                         await self.snapshot(command["account_ref"])
+                        reconciled = self.store.get_command(command_id)
+                        if reconciled["state"] in ("filled", "cancelled", "unknown"):
+                            return json.loads(reconciled["result_json"])
                     except Exception:
                         self.synced.discard(command["account_ref"])
                         self.broker_status = "error"
@@ -191,21 +228,27 @@ class ExecutionEngine:
         spent = sum((decimal_value(v) for v in self.store.daily_reserved(command["account_ref"], day)), Decimal(0))
         if spent + notional > decimal_value(policy["max_daily_notional"], True):
             raise GatewayError("local daily gross-order limit exceeded")
-        value = sum((max(decimal_value(p.get("market_value", decimal_value(p["qty"]) * decimal_value(p["avg_cost"]))), Decimal(0)) for p in snapshot["positions"]), Decimal(0))
-        if payload["side"] == "BUY" and value + notional > decimal_value(policy["max_position_notional"], True):
+        outstanding = self.store.commands(command["account_ref"], unresolved_only=True)
+        if policy["market"] == "CN" and policy["environment"] == "SIMULATE":
+            cash, sellable, pending_buy = order_resources(snapshot, outstanding)
+            available = sellable.get(symbol, Decimal(0))
+        else:
+            if outstanding:
+                raise GatewayError("an unresolved or working order blocks additional orders")
+            cash, pending_buy = decimal_value(snapshot["cash"]), Decimal(0)
+            available = sum((decimal_value(p["available_qty"]) for p in snapshot["positions"] if p["stock_id"] == symbol), Decimal(0))
+        value = Decimal(0)
+        for position in snapshot["positions"]:
+            market_value = decimal_value(position.get("market_value") or 0)
+            if market_value <= 0:
+                market_value = decimal_value(position["qty"]) * decimal_value(position["avg_cost"])
+            value += max(market_value, Decimal(0))
+        if payload["side"] == "BUY" and value + pending_buy + notional > decimal_value(policy["max_position_notional"], True):
             raise GatewayError("local total-position limit exceeded")
-        if payload["side"] == "BUY" and notional > decimal_value(snapshot["cash"]):
+        if payload["side"] == "BUY" and notional > cash:
             raise GatewayError("insufficient available cash; margin is disabled")
-        if payload["side"] == "SELL":
-            available = Decimal(0)
-            for position in snapshot["positions"]:
-                try:
-                    if normalize_symbol(position["stock_id"], policy["market"]) == symbol:
-                        available += decimal_value(position["available_qty"])
-                except GatewayError:
-                    continue
-            if qty > available:
-                raise GatewayError("insufficient sellable position; short selling is disabled")
+        if payload["side"] == "SELL" and qty > available:
+            raise GatewayError("insufficient sellable position; short selling is disabled")
         return notional
 
     def require_submit(self, command: dict, policy: dict) -> None:
@@ -228,6 +271,21 @@ class ExecutionEngine:
         policy["execution_enabled"] = False
         self.settings.set_policy(command["account_ref"], policy)
 
+    def _receipt(self, answer: dict, command: dict, target: str | None = None) -> dict:
+        order_id = answer.get("order_id")
+        if (not isinstance(order_id, str) or order_id != order_id.strip()
+                or order_id.lower() in ("", "0", "none", "null")
+                or answer.get("status") not in ("accepted", "filled", "cancelled")):
+            raise UnknownOrder("inconclusive broker receipt")
+        if target is not None:
+            if target != order_id:
+                raise UnknownOrder("cancellation receipt does not match the target")
+        else:
+            for row in self.store.commands(command["account_ref"], unresolved_only=True):
+                if json.loads(row["result_json"] or "{}").get("order_id") == order_id:
+                    raise UnknownOrder("broker reused an outstanding order identity")
+        return {"status": answer["status"], "order_id": order_id, "result": answer}
+
     async def _dispatch(self, command: dict, policy: dict) -> dict:
         operation, payload = command["operation"], command.get("payload", {})
         if operation == "pause_new_orders":
@@ -235,7 +293,7 @@ class ExecutionEngine:
             return {"status": "accepted", "result": {"paused": True}}
         if operation == "place_order":
             answer = await self.broker.place_order(policy, payload, command["command_id"], before_submit=partial(self.require_submit, command, policy))
-            return {"status": answer["status"], "order_id": answer["order_id"], "result": answer}
+            return self._receipt(answer, command)
         if operation in ("cancel_order", "get_order"):
             target = self.store.get_command(payload.get("client_order_id", ""))
             if not target or target["account_ref"] != command["account_ref"] or target["run_id"] != command["run_id"]:
@@ -251,7 +309,7 @@ class ExecutionEngine:
             if not previous.get("order_id"):
                 raise GatewayError("cancel target has no confirmed broker order identity")
             answer = await self.broker.cancel_order(policy, previous["order_id"], before_submit=partial(self.require_submit, command, policy))
-            return {"status": answer["status"], "order_id": answer["order_id"], "result": answer}
+            return self._receipt(answer, command, previous["order_id"])
         if operation in ("get_account_snapshot", "sync_account"):
             return {"status": "accepted", "result": await self.snapshot(command["account_ref"])}
         return {"status": "accepted", "result": {"orders": await self.broker.list_orders(policy)}}

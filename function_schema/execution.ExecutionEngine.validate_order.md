@@ -4,6 +4,8 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Use quantity times average cost if current position value is unavailable or zero.
+Return order notional after checking remaining cash, sellable shares and position value including open buy notional. Use this account's outstanding commands after reconciliation. Unsupported markets keep the single-order gate.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract

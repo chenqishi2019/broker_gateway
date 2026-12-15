@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import random
 import time
@@ -136,6 +137,8 @@ class GatewayClient:
                 if message.get("operation") == "pause_new_orders":
                     self.engine.pause_locally(message)
                 await queue.put(message)
+            elif message["type"] == "verify_expired":
+                await queue.put(message)
             else:
                 raise GatewayError("unsupported platform message")
         self.engine.disable()
@@ -190,6 +193,45 @@ class GatewayClient:
         while True:
             command = await queue.get()
             try:
-                await self.engine.handle(command)
+                if command.get("type") == "verify_expired":
+                    async with self.engine.lock:
+                        self.verify_expired(command)
+                else:
+                    await self.engine.handle(command)
             finally:
                 queue.task_done()
+
+    def verify_expired(self, message: dict) -> None:
+        """Check an old delivery using this journal only. Never replay a mutation."""
+        ref, key = message["account_ref"], message["command_id"]
+        policy = self.settings.policy(ref)
+        seq = message.get("checkpoint_seq")
+        if (not isinstance(key, str) or not key or message.get("operation") not in ("place_order", "cancel_order")
+                or policy.get("environment") != "SIMULATE" or policy.get("market") != "CN"
+                or policy.get("allowed_run_id") != message.get("run_id")
+                or policy.get("binding_epoch") != message.get("binding_epoch")
+                or type(seq) is not int or not 0 < seq <= self.acked_seq
+                or parse_time(message["expires_at"]) > datetime.now(timezone.utc)):
+            return
+        self.engine.require_connected(ref)
+        events = self.store.pending_events(seq - 1, limit=1)
+        if not events or events[0]["seq"] != seq:
+            return
+        event = events[0]
+        serialized = json.dumps(event["payload"], sort_keys=True, separators=(",", ":"), allow_nan=False)
+        digest = hashlib.sha256((event["event_type"] + ":" + serialized).encode()).hexdigest()
+        if digest != message.get("checkpoint_hash"):
+            return
+        # Every mutation has a durable journal entry *before* its broker call.
+        # Old queue workers are joined at disconnect. A matching ledger with
+        # no entry can therefore confirm non-delivery of this expired command.
+        row = self.store.get_command(key)
+        if row is None:
+            result = {"command_id": key, "status": "expired", "error": "expired before local submission"}
+        else:
+            original = json.loads(row["command_json"])
+            fields = ("account_ref", "run_id", "binding_epoch", "operation", "expires_at")
+            if not row["result_json"] or any(original.get(k) != message.get(k) for k in fields):
+                return
+            result = json.loads(row["result_json"])
+        self.store.emit("command_result", result)

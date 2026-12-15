@@ -103,6 +103,23 @@ class Store:
             rows = db.execute("SELECT notional FROM commands WHERE account_ref=? AND trade_day=? AND reserved=1", (account_ref, day)).fetchall()
         return [row["notional"] for row in rows]
 
+    def unsettled_quantities(self, account_ref: str, trade_day: str, observations: dict[str, int | None]) -> dict[str, int]:
+        """Keep one trading day's clean observations per account, across restarts."""
+        key = "cn_unsettled:" + account_ref
+        with self.connect() as db:
+            row = db.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
+            saved = json.loads(row["value"]) if row else {}
+            previous = saved["quantities"] if saved.get("trade_day") == trade_day else {}
+            quantities = {
+                symbol: previous.get(symbol, 0) if value is None else value
+                for symbol, value in observations.items()
+            }
+            current = {"trade_day": trade_day, "quantities": quantities}
+            if saved != current:
+                db.execute("INSERT INTO meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                           (key, json.dumps(current)))
+        return quantities
+
     def emit(self, event_type: str, payload: dict) -> int:
         with self.connect() as db:
             cursor = db.execute("INSERT INTO events(event_type,payload_json) VALUES(?,?)", (event_type, json.dumps(payload, allow_nan=False)))

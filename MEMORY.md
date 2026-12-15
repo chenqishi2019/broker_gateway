@@ -7,7 +7,9 @@
 - 2026-12-15 只读验收发现模拟账户可查询但授权只列行情和自选列表权限。先用 `doctor` 区分查询结果、交易权限、自选列表写权限和账户范围。禁止用授权开关或下单试权限。详见 [授权字段](docs/Futu_WebAPI_Contract.md#consent-and-discovery) 与 [本人核对步骤](README.md)。
 
 - 2026-12-12: Architecture and wire contract are docs/Architecture_Overview_Diagram.md and docs/Protocol.md. The platform uses user-owned outbound WSS, one-time pairing and per-device reconnect tokens. Futu is the documented HTTP WebAPI simulation adapter, not OpenD; official field mappings are docs/Futu_WebAPI_Contract.md. No real broker account validation or trades were performed during implementation.
-- Local select-account is read-only. First authorize changes binding_epoch 1→2; same-run pause/reauthorize keeps it. Unknown/working orders block new orders; cancellations retain cumulative partial fill quantities. Platform pause cannot resume locally disabled trading.
+- Local select-account is read-only. First authorize changes binding_epoch 1→2, same-run pause/reauthorize keeps it. Unknown outcomes block new orders. Cancellations retain cumulative partial fill quantities. Platform pause cannot resume locally disabled trading.
+- 2026-12-15: For CN simulation, reserve remaining cash, sellable shares and position capacity per order. Preserve broker net amounts and block uncertain outcomes until reconciliation. See [order reservations](docs/Protocol.md#order-reservations) and run `.venv/bin/python -m pytest -q tests/test_execution.py` with isolated fixtures.
+- 2026-12-15: Verify CN settlement and complete fills using `test_settlement_hold_survives_restart` and `test_incomplete_fill_recovery`. Keep the daily no-sale observation in SQLite `meta`. Require a positive average price for traded shares before accepting terminal reports.
 
 - 2026-12-12: Validation: 34 local behavior tests plus the platform real FastAPI/uvicorn integration test passed with isolated Mock data (pair/resume, heartbeat, snapshot/order result ordering, duplicate command, revoke). Pair renewal uses owner.id and the original gateway_id, preserving command/event history. Never clear ledger.db to repair UNKNOWN or cursor mismatch.
 
@@ -20,3 +22,4 @@
 - 2026-12-15（feedback）授权页没有模拟账户选项，避免让人误选真实综合账户。先核对查询权限和账户范围，授权后再通过模拟账户接口查找 A 股。范围不明即停。见 [README 第 2 步](README.md) 和 [富途接口说明](docs/Futu_WebAPI_Contract.md)。
 
 - 2026-12-15 平台重启时 WebSocket 握手可能短暂返回 502。websockets 16.1.1 通过 InvalidStatus 报告，已在原地址退避重连。回归命令为 `.venv/bin/python -m pytest -q tests/test_transport.py -k handshake_retry_policy`，见 [握手中断处理](docs/Protocol.md#interrupted-upgrades)。
+- 2026-12-15 断线过期指令仅在原事件账本连续、期限已过且无本地命令时确认未提交。参见 [verify_expired](docs/Protocol.md#expired-deliveries-across-connections) 和 tests/test_expiry_verification.py。

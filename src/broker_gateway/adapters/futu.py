@@ -14,6 +14,13 @@ from ..oauth import FUTU_HOST, OAuthSession
 MARKETS = {1: "HK", 3: "CN", 100: "US"}
 
 
+def confirmed_order_id(value: object) -> str:
+    # A usable receipt must also be valid for the simulation cancel route.
+    if not re.fullmatch(r"[1-9][0-9]*", str(value)):
+        raise UnknownOrder("missing or invalid broker order identity")
+    return str(value)
+
+
 def normalize_symbol(symbol: str, market: str) -> str:
     if symbol.endswith(".XSHE"):
         symbol = "SZ." + symbol[:-5]
@@ -155,20 +162,41 @@ class FutuBroker:
                 params["next_key"] = cursor
             else:
                 raise GatewayError("broker order history exceeds recovery limit")
-        return list({str(row["order_id"]): row for row in rows}.values())
+        unique = {}
+        for row in rows:
+            key = confirmed_order_id(row.get("order_id"))
+            if row.get("status") not in (1, 2, 3, 4, 5, 6, 7):
+                raise GatewayError("unknown broker order status")
+            if key in unique:
+                previous = unique[key]
+                for field in ("status", "side", "symbol", "text", "qty", "cum_qty", "price", "avg_fill_price"):
+                    if field not in previous or field not in row:
+                        continue
+                    if field == "avg_fill_price" and not decimal_value(row.get("cum_qty", previous.get("cum_qty", 0))):
+                        continue
+                    left, right = previous[field], row[field]
+                    if field in ("qty", "cum_qty", "price", "avg_fill_price"):
+                        left, right = decimal_value(left), decimal_value(right)
+                    if left != right:
+                        raise GatewayError("broker order reports disagree; retry synchronization")
+                row = {**previous, **row}
+            unique[key] = row
+        return list(unique.values())
 
     async def place_order(self, policy: dict, payload: dict, command_id: str, before_submit=None) -> dict:
         market_id = next(key for key, value in MARKETS.items() if value == policy["market"])
         symbol = normalize_symbol(payload["symbol"], policy["market"])
         body = {"market": market_id, "symbol": symbol, "order_type": 1, "order_side": 1 if payload["side"] == "BUY" else 2, "qty": payload["quantity"], "price": payload["limit_price"], "text": "bgw:" + command_id}
         result = (await self.request("POST", f"/api/v1.0/sim-trade/{quote(policy['broker_account_id'], safe='')}/orders", body=body, before_submit=before_submit, policy=policy))["data"]
-        return {"order_id": str(result["order_id"]), "status": "accepted"}
+        return {"order_id": confirmed_order_id(result.get("order_id")), "status": "accepted"}
 
     async def cancel_order(self, policy: dict, order_id: str, before_submit=None) -> dict:
         market_id = next(key for key, value in MARKETS.items() if value == policy["market"])
         result = (await self.request("POST", f"/api/v1.0/sim-trade/{quote(policy['broker_account_id'], safe='')}/orders/{quote(order_id, safe='')}/cancel", body={"market": market_id}, before_submit=before_submit, policy=policy))["data"]
         # Cancel acceptance is not a terminal order result; poll the order.
-        return {"order_id": str(result["order_id"]), "status": "accepted", "cancel_requested": True}
+        if confirmed_order_id(result.get("order_id")) != order_id:
+            raise UnknownOrder("cancellation receipt does not match the target")
+        return {"order_id": order_id, "status": "accepted", "cancel_requested": True}
 
     async def close(self) -> None:
         await self.client.aclose()

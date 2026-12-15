@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Only accept a positive numeric order ID that can later be cancelled on this adapter. Missing or invalid receipts raise UnknownOrder.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract

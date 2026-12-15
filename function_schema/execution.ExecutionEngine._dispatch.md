@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Require a nonempty, distinct placement identity or exact cancellation target ID. An invalid receipt is UNKNOWN and must never be retried as an explicit rejection.
 Documented return value or explicit safe exception; no credentials in logs or external events.
 
 ## Contract

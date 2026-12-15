@@ -7,6 +7,11 @@
                                    └─ 受限命令 → ExecutionEngine
                                                   ├─ 本地账户/run/代次/限额
                                                   ├─ SQLite 订单去重与 UNKNOWN
+                                                  ├─ 沪深模拟每笔下单前加锁
+                                                  │   → 刷新资金、持仓、委托
+                                                  │   → 按委托编号或唯一备注对账
+                                                  │   → SQLite meta 记录沪深账户当日各股不可卖数量
+                                                  │   → 核对剩余现金、可卖股数和持仓限额
                                                   └─ FutuBroker（仅模拟）
                                                        ↔ 富途官方 HTTP API
 本地 login-futu → 富途 WebAPI OAuth PKCE → 本机凭证 → 模拟查询、下单、撤单
@@ -20,8 +25,12 @@
 MockBroker → 仅本地软件测试（不能当作券商模拟）
 ```
 
+沪深模拟账户在快照中声明 `policy.order_reservations=true`，本地配置和授权范围保持不变。网关按券商可用量和挂单剩余量检查每笔委托，补足尚未体现的冻结。已受理的买单同时占用持仓额度。撤单确认前维持预留。结果不明时阻止新单，待对账确认后恢复。对账结果发生变化时，在结果事件后补发一致的账户快照。详见[挂单与额度计算](Protocol.md#order-reservations)。
+
 券商凭证与平台设备凭证独立。事件不含凭证、OAuth 范围、本机沪深模拟开关或写请求被拒标记。平台不能通过命令开启本机授权。实际 HTTP 写请求在 OAuth 刷新完成后再次检查账户对应的模拟接口、本地许可、有效期和平台连接租约。可读取的数据继续同步和对账。已有券商委托不因断线或暂停自动撤销。
 
 运行平台限定 Linux/macOS；初始化和私有文件读写先校验平台，再以 POSIX 0600/0700 保存凭证。Windows 未实现 ACL 隔离，明确拒绝而不写秘密。新委托要求同步完成和本地新单授权有效；撤销已知本地订单只要求有效连接及当前账户/run/代次匹配，暂停或新单授权到期不阻挡减险撤单。
 
 平台重启时，已配对网关的 WebSocket 握手若遇 HTTP 500、502、503 或 504，客户端关闭执行闸门，在原地址退避重连。其他 HTTP 拒绝和重定向停止重连。恢复身份验证和账户同步前不放行新委托。详见 [握手中断处理](Protocol.md#interrupted-upgrades)。
+
+On reconnect, a verify_expired control frame follows the local execution queue to a journal-only check. It can emit a recorded result or a verified non-delivery event. This branch has no broker call. See [Protocol](Protocol.md#expired-deliveries-across-connections).

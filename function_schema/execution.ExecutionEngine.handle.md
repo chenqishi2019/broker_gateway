@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Under the execution lock, refresh and reconcile before validating a new placement. Keep confirmed open orders on CN simulation, preserving lease, limits, idempotency and independent cancellation. Prefer a post-submit reconciled terminal result when available.
 Durable command_result or explicit safe exception. place_order requires synchronized account and effective new-order authority. cancel_order requires a current platform lease, matching local account/run/epoch, and an existing local place command with confirmed broker order ID; local pause, account sync failure/UNKNOWN, and expired new-order authorization must not prevent cancellation. No credentials in logs or external events.
 
 ## Contract

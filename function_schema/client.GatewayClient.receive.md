@@ -14,3 +14,11 @@ SQLite schema defined by Store.__init__: commands(command_id PK,payload_hash,com
 
 ## Signature
 `GatewayClient.receive(self, websocket, queue)`
+
+## 委托预留与对账
+
+Accept verify_expired as a dedicated, non-trading control frame. Serialize it behind outstanding work in the same session.
+
+## SQL
+
+SQLite schema in src/broker_gateway/store.py::Store.__init__. Read events.seq/event_type/payload_json, commands.command_id/command_json/result_json in the existing ledger. Only append command_result using Store.emit to events(event_type,payload_json). Tests use isolated temporary files.
