@@ -14,3 +14,9 @@ No direct SQL; persistence is private JSON files (0600) or calls documented Stor
 
 ## Signature
 `Settings.policy(self, account_ref: str)`
+
+## 2026-12-17
+
+核对授权渠道与 settings 的一致性。只读策略必须匹配账户代号及市场，且禁用执行和运行绑定。
+
+无直接 SQL。

@@ -10,6 +10,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from .adapters.futu import normalize_symbol
+from .channels import EXECUTION_BROKERS
 from .config import decimal_value, parse_time, utc_now
 from .errors import AuthenticationRequired, BrokerRejected, GatewayError, UnknownOrder
 from .reservations import check_report, order_resources, settlement_observations, validated_fill
@@ -57,6 +58,8 @@ class ExecutionEngine:
 
     async def snapshot(self, account_ref: str) -> dict:
         policy = self.settings.policy(account_ref)
+        if policy["broker"] != self.broker.name:
+            raise GatewayError("broker changed, restart using its own state directory")
         commands = self.store.commands(account_ref, unresolved_only=True)
         since = min((row["created_at"] for row in commands), default=None)
         snapshot = await self.broker.snapshot(policy, history_since=since)
@@ -68,7 +71,12 @@ class ExecutionEngine:
         status = "error" if unresolved else normal_status
         snapshot["orders"] = [row for row in orders if row.get("status") in (1, 2, 3)]
         public_policy = {k: v for k, v in policy.items() if k not in ("futu_cn_simulate", "futu_write_denied", "order_reservations", "expiry_verification")}
-        if policy["environment"] == "SIMULATE" and policy["market"] == "CN":
+        if self.broker.name not in EXECUTION_BROKERS:
+            if any(snapshot.get(key) != policy[key] for key in
+                   ("broker", "account_ref", "broker_account_id", "environment", "market")):
+                raise GatewayError("read-only account mismatch")
+            public_policy = {"execution_enabled": False}
+        elif policy["environment"] == "SIMULATE" and policy["market"] == "CN":
             public_policy["order_reservations"] = True
             public_policy["expiry_verification"] = True
         snapshot.update(account_ref=account_ref, allowed_run_id=policy.get("allowed_run_id"), binding_epoch=policy.get("binding_epoch", 1), policy=public_policy, status=status)
@@ -146,6 +154,8 @@ class ExecutionEngine:
             result = {"command_id": command_id, "status": "rejected"}
             started = False
             try:
+                if self.broker.name not in EXECUTION_BROKERS:
+                    raise GatewayError("read-only broker")
                 policy = self.settings.policy(command["account_ref"])
                 self.require_connected(command["account_ref"], require_synced=command["operation"] == "place_order")
                 if parse_time(command["expires_at"]) <= datetime.now(timezone.utc):

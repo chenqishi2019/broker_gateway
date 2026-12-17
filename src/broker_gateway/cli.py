@@ -14,6 +14,7 @@ from filelock import FileLock, Timeout
 
 from .adapters.futu import FutuBroker, normalize_symbol
 from .adapters.mock import MockBroker
+from .channels import CHANNELS, EXECUTION_BROKERS, SYNC_BROKERS, channel_report
 from .client import GatewayClient, connect_socket, pair
 from .config import DEFAULT_URL, Settings, decimal_value, read_private, validate_url
 from .errors import AuthenticationRequired, GatewayError
@@ -28,7 +29,9 @@ def build_parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init", help="配置连接地址，默认保持交易关闭")
     init.add_argument("--url", default=DEFAULT_URL)
     init.add_argument("--name", default="my-gateway")
-    init.add_argument("--broker", choices=["futu", "mock"], default="futu")
+    init.add_argument("--broker", choices=SYNC_BROKERS, default="futu", help="老虎与掘金仿真仅支持只读同步")
+    channels = commands.add_parser("channels", help="本机渠道与依赖检查，无需初始化或登录")
+    channels.add_argument("--broker", choices=tuple(CHANNELS))
     commands.add_parser("pair", help="隐藏输入平台临时码，保存单设备连接凭证")
     commands.add_parser("login-futu", help="本地浏览器 OAuth PKCE 授权")
     commands.add_parser("accounts", help="仅在本地列出可用模拟账户")
@@ -57,16 +60,32 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def make_broker(settings: Settings):
-    return MockBroker(settings) if settings.data["broker"] == "mock" else FutuBroker(settings)
+    name = settings.data["broker"]
+    if name == "mock":
+        return MockBroker(settings)
+    if name == "futu":
+        return FutuBroker(settings)
+    if name == "tiger":
+        from .adapters.tiger import TigerBroker
+        return TigerBroker(settings)
+    if name == "gmtrade":
+        from .adapters.gmtrade import GmtradeBroker
+        return GmtradeBroker(settings)
+    raise GatewayError("unsupported broker")
 
 
 async def approve_account(settings: Settings, args, broker) -> dict:
+    if args.command == "authorize" and broker.name not in EXECUTION_BROKERS:
+        raise GatewayError("该渠道仅支持只读同步，不能授权交易。")
     accounts = await broker.list_accounts()
     matches = [row for row in accounts if args.account in (row["broker_account_id"], row["account_ref"])]
     if len(matches) != 1:
         raise GatewayError("account is missing or ambiguous in the current broker authorization")
     account = matches[0]
     previous = settings.load().get("accounts", {}).get(account["account_ref"], {})
+    if (account["broker"] != settings.data["broker"] or account["broker"] != broker.name
+            or account["environment"] != "SIMULATE"):
+        raise GatewayError("broker or simulation account mismatch")
     policy = {key: account[key] for key in ("account_ref", "broker_account_id", "broker", "environment", "market")}
     policy.update(allowed_run_id=None, execution_enabled=False, binding_epoch=1)
     if args.command == "authorize":
@@ -132,6 +151,9 @@ async def doctor(settings: Settings, broker) -> dict:
 
 
 async def run_command(args) -> None:
+    if args.command == "channels":
+        print(json.dumps(channel_report(args.broker), ensure_ascii=False, indent=2))
+        return
     settings = Settings(args.state_dir)
     if args.command == "init":
         if settings.path.exists():

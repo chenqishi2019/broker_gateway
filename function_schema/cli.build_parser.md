@@ -15,3 +15,9 @@ No direct SQL; persistence is private JSON files (0600) or calls documented Stor
 
 ## Signature
 `build_parser()`
+
+## 2026-12-17
+
+新增 channels [--broker NAME] 离线预检，init 仅接受已有适配器，默认 futu。
+
+无直接 SQL。

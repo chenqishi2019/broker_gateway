@@ -15,3 +15,9 @@ No direct SQL; persistence is private JSON files (0600) or calls documented Stor
 
 ## Signature
 `approve_account(settings: Settings, args, broker)`
+
+## 2026-12-17
+
+只读渠道只允许 select-account，同一账户必须符合配置的模拟渠道。authorize 在访问券商前拒绝。
+
+无直接 SQL。

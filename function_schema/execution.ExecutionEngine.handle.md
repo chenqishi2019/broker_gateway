@@ -15,3 +15,9 @@ SQLite schema defined by Store.__init__: commands(command_id PK,payload_hash,com
 
 ## Signature
 `ExecutionEngine.handle(self, command: dict)`
+
+## 2026-12-17
+
+渠道不允许交易时，拒绝包括撤单在内的运行命令。重复命令仍先返回已有结果，不进入适配器。
+
+沿用 Store.begin_command、finish_command 和 emit 记录 commands(command_id,account_ref,run_id,payload_hash,command_json,state,result_json,created_at) 和 events(seq,event_type,payload_json,acknowledged)。来源 Store.__init__。

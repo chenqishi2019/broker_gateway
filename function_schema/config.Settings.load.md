@@ -14,3 +14,9 @@ No direct SQL; persistence is private JSON files (0600) or calls documented Stor
 
 ## Signature
 `Settings.load(self)`
+
+## 2026-12-17
+
+broker 仅接受有适配器的渠道。授权及运行绑定在 Settings.policy 使用时另行检查。
+
+无直接 SQL。

@@ -14,3 +14,9 @@ No direct SQL; persistence is private JSON files (0600) or calls documented Stor
 
 ## Signature
 `run_command(args)`
+
+## 2026-12-17
+
+channels 早于 Settings 执行，不需要配对、配置或账户。其余操作保持既有本机流程。
+
+无直接 SQL。

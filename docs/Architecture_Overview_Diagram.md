@@ -1,5 +1,15 @@
 # Architecture Overview
 
+`channels` reports local prerequisites independently of account state. Only the explicit adapter list can initialize. Each provider uses separate credentials, configuration, ledger and device pairing. See [channel guide](Channels.md).
+
+```text
+CLI channels → local SDK metadata or file verification (no authentication)
+CLI init → Settings → make_broker
+  ├─ futu → simulation execution path below
+  ├─ tiger / gmtrade → read-only account verification → paused snapshot → WSS
+  └─ mock → local integration fixtures
+```
+
 ```text
 平台 WSS → 首帧配对或设备令牌认证 → GatewayClient
                                    ├─ 心跳/租约监视 → 失联关闭执行闸门

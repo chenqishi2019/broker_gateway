@@ -12,6 +12,8 @@ dist/
 config.local.json
 credentials.json
 futu-oauth.json
+tiger.json
+tiger_openapi_config.properties
 state/
 config.json
 gateway.lock

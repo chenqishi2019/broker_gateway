@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .channels import EXECUTION_BROKERS, SYNC_BROKERS
 from .errors import GatewayError
 
 DEFAULT_URL = "wss://121.41.55.206/api/gateways/v1/connect"
@@ -107,7 +108,7 @@ class Settings:
     def load(self) -> dict:
         self.data = read_private(self.path) or {"url": DEFAULT_URL, "name": "my-gateway", "broker": "futu", "accounts": {}}
         validate_url(self.data["url"])
-        if self.data.get("broker") not in ("futu", "mock"):
+        if self.data.get("broker") not in SYNC_BROKERS:
             raise GatewayError("unsupported broker")
         return self.data
 
@@ -119,6 +120,16 @@ class Settings:
         policy = self.load().get("accounts", {}).get(account_ref)
         if not isinstance(policy, dict):
             raise GatewayError("account has not been selected locally")
+        broker = self.data["broker"]
+        if policy.get("broker") != broker:
+            raise GatewayError("local broker mismatch")
+        if broker not in EXECUTION_BROKERS and (
+            policy.get("execution_enabled") is not False or policy.get("allowed_run_id") is not None
+            or policy.get("environment") != "SIMULATE" or policy.get("market") != "CN"
+            or policy.get("account_ref") != account_ref
+            or account_reference(broker, policy.get("broker_account_id", "")) != account_ref
+        ):
+            raise GatewayError("invalid read-only account policy")
         return policy
 
     def set_policy(self, account_ref: str, value: dict) -> None:
