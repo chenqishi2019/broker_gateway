@@ -1,10 +1,10 @@
 # tiger.TigerBroker.list_orders
 
 ## Inputs
-Selected read-only account policy and optional history request.
+Selected policy and optional history start.
 
 ## Outputs
-Asynchronously return working orders. Historical reconciliation is unavailable.
+Return working and requested historical orders for tiger_paper. Original tiger remains read-only with active orders only.
 
 ## SQL schema
-No SQL access.
+No direct SQL.

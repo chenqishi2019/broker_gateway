@@ -27,3 +27,6 @@ Run login-tiger only for an initialized tiger directory under exclusive gateway.
 
 ## SQL schema
 No SQL.
+
+## Other channels
+Pass the explicit local profile to login-tiger. Local day-activity requires gmtrade and a selected account reference, never emits to WSS.

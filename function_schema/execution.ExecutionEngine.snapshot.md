@@ -25,3 +25,6 @@ SQLite schema defined by Store.__init__: commands(command_id PK,payload_hash,com
 仅同步已核对渠道和账户的模拟快照。未开放交易的适配器只上传最小只读权限，不声明下单能力。
 
 沿用 Store.commands 读取 commands(account_ref,state,created_at) 和 Store.emit 写 events(seq,event_type,payload_json,acknowledged)，来源 Store.__init__。无表结构调整。
+
+## Tiger PAPER recovery
+Include the creation time of each unresolved cancellation's original local placement when querying broker history. Read commands(command_id,created_at,command_json,account_ref,run_id) via Store.get_command. Source Store.__init__.

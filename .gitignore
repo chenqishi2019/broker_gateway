@@ -19,3 +19,6 @@ config.json
 gateway.lock
 service.log
 service-error.log
+tiger-oauth/
+tiger-oauth-paper/
+.tiger-oauth-paper-previous/

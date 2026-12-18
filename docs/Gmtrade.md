@@ -9,6 +9,35 @@
 3. 通过本机密钥管理工具将 `GMTRADE_SIM_TOKEN` 和 `GMTRADE_SIM_ACCOUNT_ID` 注入网关进程。只填单个账户 ID。令牌代表掘金用户身份，权限可能超过查询范围。请勿把令牌放在命令参数、聊天、仓库、平台或日志里。网关不把令牌写入配置，重启时仍需本机注入。
 4. 选择 `gmtrade` 后按 [README](../README.md) 的只读流程配对并选中账户。先在本机核对账户，再在平台逐项对照掘金页面的可用资金、持仓、挂单和同步时间。不要使用 `authorize` 或测试下单验证连通性。
 
+## 离线自检
+
+安装完成即可检查原生 SDK，无需账号、令牌或配对。
+
+```bash
+.venv/bin/broker-gateway channels --broker gmtrade
+```
+
+普通 `channels` 仅检查安装情况。显式指定掘金后，网关先检查系统、解释器和依赖版本，再在临时目录启动独立 Python 进程。该进程清空继承环境，关闭标准输入，丢弃 SDK 输出，最多运行 10 秒。在导入 SDK 之前用 [libseccomp](https://github.com/seccomp/libseccomp/blob/main/include/seccomp.h.in) 禁止创建套接字、连接和建立 io_uring。自检只读取版本并试验本地 protobuf 编解码，不调用登录、查询或交易接口。
+
+| `native_status` | 处理方式 |
+| --- | --- |
+| `ok` | 原生库加载和离线编解码通过。`account_checked` 仍为 `false`，账号和网络尚未验证。 |
+| `skipped` | 按 `blockers` 检查系统和依赖版本。 |
+| `isolation_error` | 未加载 SDK。检查 Linux 的 `libseccomp.so.2` 及系统是否允许进程安装过滤器。 |
+| `invalid_sdk`、`load_failed`、`timeout` | 在独立虚拟环境核对网关安装、依赖和动态库，再重试自检。 |
+
+## 本机查看当日委托与成交
+
+该命令会用本机配置登录仿真服务。先核对已选账户，在同一目录未运行常驻网关时执行。将下方占位值替换为选中账户的 `account_ref`。
+
+```bash
+.venv/bin/broker-gateway --state-dir "$HOME/.local/share/broker-gateway-gmtrade" day-activity --account '<account_ref>'
+```
+
+- `orders` 列出当天限价委托及累计成交。按[官方委托状态](https://github.com/myquant/paper-trading-doc/blob/master/Python.md#orderstatus---委托状态)查看 `broker_status`，其中 3 为已成，5 为已撤，6 为待撤，8 为拒单，12 为过期。区分部分成交后撤销和完全未成交撤销时，检查 `cum_qty`。通用 `status` 将过期和已撤映射为相同的终态。
+- `fills` 仅列出 [ExecType 为 15 的逐笔成交](https://github.com/myquant/paper-trading-doc/blob/master/Python.md#exectype---执行回报类型)。按 `order_id` 关联委托，`exec_id` 标识同一委托内的成交回报。成交量已计入对应委托的 `cum_qty`，不要重复相加。撤单、撤单被拒等通知不会被计为成交。
+- 仅查询上海时间当天，输出时间使用 UTC。每条委托和成交都要核对账户、日期及代码。成交还需核对方向、限价和逐笔数量合计。跨日、缺失或重复回报、未知更正事件及两次查询期间发生的成交可能使本次核对失败。请待状态稳定后重新查询。查看明细不会写入平台或改变常规 WSS 快照。
+
 ## 数据边界
 
 - 遵循[官方 Python 接口](https://github.com/myquant/paper-trading-doc/blob/master/Python.md)，固定 `api.myquant.cn:9000`，无本地终端或其他地址回退。当前没有核实该原生 SDK 的传输加密和证书校验机制，平台 WSS 只覆盖网关到平台的连接。
@@ -19,4 +48,4 @@
 
 ## 已验证范围
 
-`.venv/bin/python -m pytest -q tests/test_gmtrade.py` 使用虚构账户和离线响应。另下载并校验 PyPI 的 CPython 3.10 Linux wheel，在隔离目录仅替换原生模块，用官方 Python 层和 protobuf 验证三种请求的账户 ID 和响应转换。尚未在 Linux 加载原生库、验证用户登录或对照在线账户。只有完成这些检查后，才能确认端到端只读同步可用。
+`.venv/bin/python -m pytest -q tests/test_gmtrade.py` 使用虚构账户和离线响应。另校验 [PyPI CPython 3.10 Linux wheel](https://pypi.org/project/gmtrade/3.0.6/#gmtrade-3.0.6-cp310-cp310-manylinux1_x86_64.whl) 的 SHA-256，在隔离目录用模拟原生模块、官方 Python 层和 protobuf 验证资金、持仓、日内委托和成交请求。逐笔验收使用 5 笔虚构委托和 4 笔成交。当前 macOS 环境未加载 Linux 原生库，Linux 网络过滤测试需在目标机器执行。尚未验证用户登录或对照在线账户。

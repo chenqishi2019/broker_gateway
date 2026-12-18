@@ -1,10 +1,10 @@
 # tiger_oauth._ReadSession._scopes
 
 ## Inputs
-SDK registration or authorization request.
+Locally selected profile.
 
 ## Outputs
-Only return api.basic:read, api.account:read, api.trade:read. Never request the SDK metadata default set.
+Exactly three read scopes, plus api.trade:write only for the dedicated paper trading profile.
 
 ## SQL schema
-No SQL.
+No direct SQL.

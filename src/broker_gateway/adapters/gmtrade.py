@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from ..config import account_reference, decimal_value, parse_time, utc_now
 from ..errors import AuthenticationRequired, BrokerRejected, GatewayError
+from .gmtrade_probe import gmtrade_preflight as gmtrade_preflight
 
 _ENDPOINT = "api.myquant.cn:9000"
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -58,7 +59,15 @@ def _positions(rows):
     return positions
 
 
-def _orders(rows):
+def _created_at(row, day):
+    stamp = row.created_at
+    if (not 0 <= stamp.nanos < 1_000_000_000
+            or stamp.ToDatetime(tzinfo=_SHANGHAI).date() != day):
+        raise GatewayError("missing or cross-day gmtrade timestamp")
+    return stamp.ToJsonString()
+
+
+def _orders(rows, *, day=None):
     orders = {}
     for row in rows:
         symbol, _ = _symbol(row.symbol)
@@ -77,7 +86,37 @@ def _orders(rows):
             "qty": str(qty), "price": str(decimal_value(row.price, True)),
             "cum_qty": str(filled), "avg_fill_price": str(decimal_value(row.filled_vwap, True)) if filled else "0",
         }
+        if day is not None:
+            # Protocol v1 groups expiration with cancellation. Preserve the
+            # distinction in the local day view, leaving WSS snapshots unchanged.
+            orders[key].update(broker_status=row.status, created_at=_created_at(row, day))
     return list(orders.values())
+
+
+def _fills(rows, orders, day):
+    by_id = {order["order_id"]: order for order in orders}
+    totals = dict.fromkeys(by_id, 0)
+    fills = {}
+    for row in rows:
+        # Only ExecType_Trade is a fill. Ignore documented state notifications,
+        # including cancel rejections. Unhandled trade corrections fail closed.
+        if row.exec_type in (1, 5, 6, 8, 9, 10, 12, 18, 19):
+            continue
+        order = by_id.get(row.cl_ord_id)
+        key = (row.cl_ord_id, row.exec_id)
+        if (row.exec_type != 15 or not order or not row.exec_id.strip() or key in fills
+                or row.volume <= 0 or order["side"] != row.side or order["symbol"] != _symbol(row.symbol)[0]):
+            raise GatewayError("unmatched or unsupported gmtrade fill")
+        price, limit = decimal_value(row.price, True), decimal_value(order["price"], True)
+        if (row.side == 1 and price > limit) or (row.side == 2 and price < limit):
+            raise GatewayError("gmtrade fill outside limit")
+        totals[row.cl_ord_id] += row.volume
+        fills[key] = {"order_id": row.cl_ord_id, "exec_id": row.exec_id, "symbol": order["symbol"],
+                      "side": row.side, "qty": str(row.volume), "price": str(price),
+                      "created_at": _created_at(row, day)}
+    if any(totals[key] != int(order["cum_qty"]) for key, order in by_id.items()):
+        raise GatewayError("incomplete gmtrade execution reports")
+    return list(fills.values())
 
 
 def _funds(rows):
@@ -91,18 +130,25 @@ def _funds(rows):
             "total_assets": str(decimal_value(row.nav))}
 
 
-def _query(trade, account_id, token):
+def _query(trade, account_id, token, *, activity=False):
     trade.gmtradelogger.disabled = True
     trade.set_endpoint(_ENDPOINT)
     trade.set_token(token)
     # Public login discards the native result and stores a global default account.
     if trade.py_gmi_login(account_id) != 0:
         raise AuthenticationRequired("gmtrade simulation login failed")
+    day_orders = (account_id, trade.GetOrdersReq, trade.py_gmi_get_orders, trade.Orders)
+    if activity:
+        day = datetime.now(_SHANGHAI).date()
+        orders = _orders(_rows(*day_orders), day=day)
+        reports = _rows(account_id, trade.GetExecrptsReq, trade.py_gmi_get_execution_reports, trade.ExecRpts)
+        fills = _fills(reports, orders, day)
+        return {"as_of": utc_now(), "orders": orders, "fills": fills}
     cash = (account_id, trade.GetCashReq, trade.py_gmi_get_cash, trade.Cashes)
     holdings = (account_id, trade.GetPositionsReq, trade.py_gmi_get_positions, trade.Positions)
     funds = _funds(_rows(*cash))
     positions = _positions(_rows(*holdings))
-    orders = _orders(_rows(account_id, trade.GetOrdersReq, trade.py_gmi_get_orders, trade.Orders))
+    orders = _orders(_rows(*day_orders))
     check = _funds(_rows(*cash))
     latest = _positions(_rows(*holdings))
     if (any(funds[k] != check[k] for k in ("cash", "frozen_cash"))
@@ -124,8 +170,8 @@ def _worker():
                 return 3
             from gmtrade.api import trade
 
-            account_id, token = json.load(sys.stdin)
-            result = _query(trade, account_id, token)
+            account_id, token, activity = json.load(sys.stdin)
+            result = _query(trade, account_id, token, activity=activity)
             json.dump(result, reply, allow_nan=False)
         except AuthenticationRequired:
             return 4
@@ -146,7 +192,7 @@ class GmtradeBroker:
                         "broker_account_id": account_id, "broker": self.name,
                         "environment": "SIMULATE", "market": "CN"}
 
-    async def _read(self):
+    async def _read(self, *, activity=False):
         account_id = self.account["broker_account_id"]
         if (not self._token.strip() or not account_id or re.search(r"[,\s]", account_id)
                 or self._token == account_id):
@@ -160,7 +206,7 @@ class GmtradeBroker:
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             )
             try:
-                request = json.dumps([account_id, self._token]).encode()
+                request = json.dumps([account_id, self._token, activity]).encode()
                 output, _ = await asyncio.wait_for(process.communicate(request), timeout=20)
             except asyncio.TimeoutError:
                 raise GatewayError("掘金仿真查询超时") from None
@@ -180,17 +226,24 @@ class GmtradeBroker:
         await self._read()
         return [dict(self.account, name="掘金线上仿真（只读）")]
 
-    async def snapshot(self, policy: dict, history_since: str | None = None) -> dict:
+    async def _checked_read(self, policy, history_since, *, activity=False):
         if (any(policy.get(k) != value for k, value in self.account.items())
                 or policy.get("execution_enabled") or policy.get("allowed_run_id")):
             raise AuthenticationRequired("仅可同步本机指定的掘金只读仿真账户")
         day = datetime.now(_SHANGHAI).date()
         if history_since is not None and parse_time(history_since).astimezone(_SHANGHAI).date() != day:
             raise GatewayError("掘金仿真仅提供日内委托，无法跨日对账")
-        data = await self._read()
+        data = await self._read(activity=activity)
         if datetime.now(_SHANGHAI).date() != day:
             raise GatewayError("掘金仿真查询跨日，请重新同步")
-        return dict(self.account, **data)
+        return data
+
+    async def snapshot(self, policy: dict, history_since: str | None = None) -> dict:
+        return dict(self.account, **await self._checked_read(policy, history_since))
+
+    async def day_activity(self, policy: dict, history_since: str | None = None) -> dict:
+        """Explicit local read of today's matched orders and executions."""
+        return await self._checked_read(policy, history_since, activity=True)
 
     async def list_orders(self, policy: dict, history_since: str | None = None) -> list[dict]:
         return (await self.snapshot(policy, history_since))["orders"]

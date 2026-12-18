@@ -1,10 +1,12 @@
 # tiger._checked_response
 
 ## Inputs
-Tiger OpenAPI method allowlisted by the local client and the decoded SDK response envelope.
+Allowlisted SDK method, response envelope, optional paper trading mode.
 
 ## Outputs
-Require exact integer success, a complete data object, and an explicit items list of objects for accounts, positions and open orders. Decode JSON-string data as SDK 3.9.5 does. Reject nonempty nextPageToken and malformed or missing data without exposing response details.
+Enforce shaped success and validate raw PAPER orders before SDK status conversion. Only paginated historical orders may have an inner nextPageToken.
 
 ## SQL schema
-No SQL access.
+No direct SQL.
+
+In trading mode reject incomplete, scaled, negative or contradictory position and valuation fields before SDK conversion. Treat only documented parameter and permission gate failures as definite refusals of writes.

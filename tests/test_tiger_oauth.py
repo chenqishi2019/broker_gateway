@@ -57,6 +57,20 @@ def server(monkeypatch):
     return fake
 
 
+def test_paper_grant_isolated(tmp_path, server):
+    with pytest.raises(AuthenticationRequired):
+        tiger_oauth.login(tmp_path, paper_trading=True)
+    server.token.update(scope=WRITE, expires_in=30)
+    tiger_oauth.login(tmp_path, paper_trading=True)
+    assert set(server.query["scope"][0].split()) == set(WRITE.split())
+    assert (tmp_path / "tiger-oauth-paper" / "tokens").is_dir()
+    with pytest.raises(AuthenticationRequired):
+        tiger_oauth.authentication(tmp_path)
+    server.token.update(scope=READ, expires_in=3600)
+    with pytest.raises(AuthenticationRequired):
+        tiger_oauth.authentication(tmp_path, paper_trading=True).apply(RequestAuthContext({}))
+
+
 def test_pkce_and_refresh(tmp_path, server, capsys):
     server.token["expires_in"] = 30
     tiger_oauth.login(tmp_path)

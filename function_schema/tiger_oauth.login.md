@@ -1,10 +1,10 @@
 # tiger_oauth.login
 
 ## Inputs
-Tiger settings.directory Path; no credentials in CLI arguments.
+Private directory and explicit paper_trading flag defaulting to false.
 
 ## Outputs
-Run interactive PKCE on explicit request. Store valid read-only authorization privately, return None or raise a redacted AuthenticationRequired. Does not pair or select an account.
+Interactive PKCE for specified profile. No pairing, order or platform run grant.
 
 ## SQL schema
-No SQL.
+No direct SQL.

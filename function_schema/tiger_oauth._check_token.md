@@ -1,10 +1,10 @@
 # tiger_oauth._check_token
 
 ## Inputs
-Tiger OAuth2Token and expected registration ID.
+OAuth token, client id and expected exact scope set.
 
 ## Outputs
-Require pinned issuer, client ID, v1 token, Bearer, non-empty credential and exactly the three read grants. No output or token logging.
+Require pinned issuer, version, client, bearer type, nonempty token and exact scopes on login, load and refresh.
 
 ## SQL schema
-No SQL.
+No direct SQL.

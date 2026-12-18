@@ -4,7 +4,7 @@
 `GmtradeBroker.snapshot(self, policy, history_since=None)`
 
 ## Outputs
-Require the same read-only simulation identity with no bound run, and same Shanghai day. Return consistent holdings, cash, cumulative day orders and no execution grant.
+Combine validated simulation identity with the checked cash, positions and cumulative day orders. Exclude execution reports from WSS snapshots.
 
 ## Contract
 See [Gmtrade](../docs/Gmtrade.md). Simulation reads only. Never expose the token or perform mutations.

@@ -1,9 +1,12 @@
 # cli.login_tiger
 
-## Inputs / Outputs — 2026-12-18
-Settings for Tiger. Prompt locally for 17 ASCII digits on first login, preserve signature and selected account. Delegate to PKCE and confirm PAPER via list_accounts. No account output or automatic synchronization.
+## Inputs
+Initialized, locked tiger directory or separate tiger_paper directory and explicit --paper-trading flag. Prompt for a 17 digit account privately.
+
+## Outputs
+Keep OAuth profiles separate, reject mismatches and signature fallback, confirm one PAPER account before retaining new selection. No pairing or execution grant.
 
 ## SQL schema
-No SQL.
+No direct SQL.
 
-On failed PAPER verification discard only the newly written account selection; retain an existing selection.
+For tiger_paper verify candidate credentials before replacing local state. Refuse other profiles. Previous read-only login flow unchanged.

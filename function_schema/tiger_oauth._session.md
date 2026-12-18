@@ -1,10 +1,10 @@
 # tiger_oauth._session
 
 ## Inputs
-Private gateway settings directory; isolated pinned Tiger SDK 3.9.5 with no TIGEROPEN_* overrides.
+Private state directory and explicit paper_trading switch, false by default.
 
 ## Outputs
-Return browser-only PKCE session with dedicated Tiger store in tiger-oauth/. Reject unsafe directories; never use a global SDK profile.
+Create an isolated PKCE session in tiger-oauth or tiger-oauth-paper for the chosen grant. Pin SDK 3.9.5, environment and endpoints.
 
 ## SQL schema
-No SQL.
+No direct SQL.

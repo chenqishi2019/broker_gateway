@@ -20,3 +20,6 @@ No direct SQL; persistence is private JSON files (0600) or calls documented Stor
 按本机白名单显式构造富途、本机测试、老虎或掘金仿真对象。拒绝未知配置，按需导入独立只读适配器。
 
 无直接 SQL。
+
+## Tiger PAPER
+Only the dedicated tiger_paper profile constructs TigerPaperBroker.

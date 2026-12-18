@@ -2,9 +2,17 @@
 
 ## Read-only providers
 
-The local channel inventory never enters WSS. Each adapter uses its own state directory and pairing. Tiger and MyQuant report `broker=tiger` or `broker=gmtrade`, `environment=SIMULATE`, `market=CN`, `status=paused`, `allowed_run_id=null` and only `execution_enabled=false` in the policy. Authentication errors or failed checks must not publish fabricated zero balances or holdings. No order, cancellation, reservation or expiry-verification capability is granted. Only Futu simulation and the local software fixture can use the execution protocol. Diagnostics-only channels cannot pair through an adapter.
+The local channel inventory never enters WSS. Each adapter uses its own state directory and pairing. Tiger and MyQuant report `broker=tiger` or `broker=gmtrade`, `environment=SIMULATE`, `market=CN`, `status=paused`, `allowed_run_id=null` and only `execution_enabled=false` in the policy. Authentication errors or failed checks must not publish fabricated zero balances or holdings. No order, cancellation, reservation or expiry-verification capability is granted. Futu simulation, the dedicated tiger_paper profile and the local software fixture can use the execution protocol. Diagnostics-only channels cannot pair through an adapter.
 
 Transport: WSS, except loopback WS in development. No redirects. Credential-free URL. JSON maximum message size 64 KiB; authentication is the first message within five seconds. IDs are strings, prices and quantities decimal strings, timestamps timezone-qualified ISO 8601 UTC.
+
+## Dedicated Tiger PAPER profile
+
+`broker=tiger_paper` uses a new device and state directory. Require the exact three read scopes plus `api.trade:write`, and an unfiltered account list containing exactly the configured PAPER account. No signature fallback. Credentials, OAuth scopes, and SDK error bodies stay local. Unbound and paused profiles cannot place orders. An explicit local grant for a selected SIMULATE/CN account enables the existing execution protocol, limits, reservations, and expiry checks. A read-only `tiger` cannot be upgraded by WSS.
+
+Before placement validate the CNH equity contract, preview an LMT/DAY order with a broker sequence and `bgw:<command_id>`, and recheck the current local lease after authentication. Submit at most once. Record the confirmed global ID. Ambiguous replies remain UNKNOWN. Match history by that ID or a unique matching command marker. Never infer a fill from a placement ack or infer cancellation from absence. Before cancellation require matching active order, original terms and marker. A cancel ack is nonterminal. Compare cumulative fills and stable account reads before releasing unfilled resources. A conflicting, malformed or unsupported report blocks synchronization. See [Tiger](Tiger.md).
+
+The MyQuant `day-activity` view is an exclusive local operation on a selected account. It never emits WSS events and cannot run concurrently with `run` for the same state directory.
 
 ## Authentication
 

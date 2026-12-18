@@ -15,3 +15,6 @@ SQLite schema defined by Store.__init__: commands(command_id PK,payload_hash,com
 
 ## Signature
 `ExecutionEngine._dispatch(self, command: dict, policy: dict)`
+
+## Tiger PAPER cancel
+For tiger_paper only, require an accepted original command from this binding. Forward original payload, command identity and previous verified receipt from Store.get_command to the adapter for live matching. No new database fields. Read commands(command_id,account_ref,run_id,command_json,state,result_json), source Store.__init__.

@@ -1,10 +1,10 @@
 # tiger_oauth._ReadSession._exchange
 
 ## Inputs
-SDK authorization-code or refresh form, requested scope and registered client ID.
+Authorization code or refresh form, expected grants and client.
 
 ## Outputs
-Post without redirects to validated token endpoint, check actual returned scope before SDK fallback and validate token before storage. Never expose server errors.
+Exchange without redirects and validate actual scope for the chosen profile before storage. Never infer missing grants.
 
 ## SQL schema
-No SQL.
+No direct SQL.

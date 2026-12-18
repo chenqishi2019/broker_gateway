@@ -62,6 +62,14 @@ class ExecutionEngine:
             raise GatewayError("broker changed, restart using its own state directory")
         commands = self.store.commands(account_ref, unresolved_only=True)
         since = min((row["created_at"] for row in commands), default=None)
+        if self.broker.name == "tiger_paper":
+            # Tiger history filters on placement time, even for a later cancellation.
+            for row in commands:
+                command = json.loads(row["command_json"])
+                if command["operation"] == "cancel_order":
+                    original = self.store.get_command(command["payload"]["client_order_id"])
+                    if original and original["account_ref"] == account_ref and original["run_id"] == row["run_id"]:
+                        since = min(since, original["created_at"])
         snapshot = await self.broker.snapshot(policy, history_since=since)
         orders = snapshot.get("orders", [])
         unresolved = any(row["state"] in ("unknown", "submitting") for row in commands)
@@ -318,7 +326,14 @@ class ExecutionEngine:
                 return {"status": "accepted", "result": json.loads(refreshed["result_json"] or "{}")}
             if not previous.get("order_id"):
                 raise GatewayError("cancel target has no confirmed broker order identity")
-            answer = await self.broker.cancel_order(policy, previous["order_id"], before_submit=partial(self.require_submit, command, policy))
+            context = {}
+            if self.broker.name == "tiger_paper":
+                if (target["state"] != "accepted"
+                        or original.get("binding_epoch", 1) != command.get("binding_epoch", 1)):
+                    raise GatewayError("Tiger cancellation requires an active order from this binding")
+                context = {"original": original, "previous": previous}
+            answer = await self.broker.cancel_order(policy, previous["order_id"],
+                                                    before_submit=partial(self.require_submit, command, policy), **context)
             return self._receipt(answer, command, previous["order_id"])
         if operation in ("get_account_snapshot", "sync_account"):
             return {"status": "accepted", "result": await self.snapshot(command["account_ref"])}

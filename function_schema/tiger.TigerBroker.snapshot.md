@@ -1,10 +1,10 @@
 # tiger.TigerBroker.snapshot
 
 ## Inputs
-Selected read-only account policy and optional history request.
+Selected account policy and optional history start.
 
 ## Outputs
-Asynchronously return a consistent CN simulation account snapshot. Historical reconciliation is unavailable.
+Asynchronous stable snapshot. Historical reconciliation is available for tiger_paper only.
 
 ## SQL schema
-No SQL access.
+No direct SQL.

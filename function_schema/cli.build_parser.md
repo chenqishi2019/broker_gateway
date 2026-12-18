@@ -28,3 +28,6 @@ Add login-tiger with no account or token arguments.
 
 ## SQL schema
 No SQL.
+
+## Other channels
+Add tiger_paper, explicit login-tiger --paper-trading, and local day-activity --account for gmtrade.

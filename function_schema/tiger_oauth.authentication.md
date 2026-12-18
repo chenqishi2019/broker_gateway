@@ -1,10 +1,10 @@
 # tiger_oauth.authentication
 
 ## Inputs
-Tiger settings.directory Path.
+State directory, optional explicit paper trading mode.
 
 ## Outputs
-Return Tiger OAuth2Authentication for a confirmed stored read grant, or AuthenticationRequired. Never initiate interactive login or fall back to signatures.
+Return stored verified OAuth2Authentication for this mode only. No browser or signature fallback.
 
 ## SQL schema
-No SQL.
+No direct SQL.

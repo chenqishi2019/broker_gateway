@@ -1,10 +1,12 @@
 # tiger._PaperTradeClient._TradeClient__fetch_data
 
 ## Inputs
-Tiger SDK 3.9.5 request built by an inherited TradeClient query method.
+SDK request before domain decoding.
 
 ## Outputs
-Allow only the four simulation reads targeting the explicitly configured paper account. Validate their envelopes before the SDK converts them to domain lists and drops pagination.
+Check account, operation and raw envelope. Allow an unfiltered accounts query for oauth2_paper only to reject multiple or real accounts. Require specific one-shot gate for mutations.
 
 ## SQL schema
-No SQL access.
+No direct SQL.
+
+Validate any echoed account, broker order sequence, and absence of attached orders before SDK transformation of execution receipts.

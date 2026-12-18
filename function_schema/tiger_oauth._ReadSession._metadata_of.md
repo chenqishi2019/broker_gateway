@@ -1,10 +1,10 @@
 # tiger_oauth._ReadSession._metadata_of
 
 ## Inputs
-SDK issuer metadata discovered over HTTPS.
+Issuer metadata.
 
 ## Outputs
-Pin issuer, browser, registration and token endpoints and require the three read scopes to be available.
+Require pinned endpoints and all requested scopes.
 
 ## SQL schema
-No SQL.
+No direct SQL.

@@ -1,12 +1,16 @@
 """Offline contracts for the pinned MyQuant paper SDK boundary."""
 import json
+import subprocess
 import sys
+from datetime import datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace as Record
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from broker_gateway.adapters import gmtrade as gm
+from broker_gateway.adapters import gmtrade_probe as probe
 from broker_gateway.errors import AuthenticationRequired, BrokerRejected, GatewayError
 
 
@@ -140,3 +144,163 @@ async def test_worker_failure(monkeypatch):
     with pytest.raises(GatewayError) as exc:
         await adapter.list_accounts()
     assert "fake-only" not in str(exc.value)
+
+
+@pytest.fixture
+def activity_sdk(sdk):
+    now = datetime.now(gm._SHANGHAI)
+    stamp = Record(nanos=0, ToDatetime=Mock(return_value=now), ToJsonString=Mock(return_value=gm.utc_now()))
+    base = sdk.Orders.FromString.return_value.data[0]
+    sdk.Orders.FromString.return_value.data = [
+        Record(**dict(vars(base), created_at=stamp, cl_ord_id=key, status=status, filled_volume=qty))
+        for key, status, qty in (
+            ("filled", 3, 200), ("cancelled", 5, 0), ("partial", 5, 100), ("expired", 12, 0),
+            ("rejected", 8, 0), ("cancelling", 6, 100),
+        )
+    ]
+    sdk.ExecRpts.FromString.return_value.data = [
+        Record(account_id="A", cl_ord_id=key, exec_id=str(index), symbol=base.symbol, side=1,
+               price=9, volume=100, created_at=stamp, exec_type=15, account_name="private")
+        for index, key in enumerate(("filled", "filled", "partial", "cancelling"))
+    ] + [Record(account_id="A", exec_type=kind) for kind in (5, 6, 8, 12, 19)]
+    sdk.py_gmi_get_execution_reports.return_value = (0, b"synthetic")
+    return sdk
+
+
+async def test_day_activity(activity_sdk, monkeypatch):
+    sdk = activity_sdk
+    data = gm._query(sdk, "A", "fake-only", activity=True)
+    assert set(data) == {"orders", "fills", "as_of"}
+    assert [(o["order_id"], o["broker_status"], o["status"], o["cum_qty"]) for o in data["orders"]] == [
+        ("filled", 3, 4, "200"), ("cancelled", 5, 5, "0"), ("partial", 5, 7, "100"),
+        ("expired", 12, 5, "0"), ("rejected", 8, 6, "0"), ("cancelling", 6, 3, "100"),
+    ]
+    assert [f["order_id"] for f in data["fills"]] == ["filled", "filled", "partial", "cancelling"]
+    assert all(f["qty"] == "100" and f["price"] == "9" and f["created_at"] for f in data["fills"])
+    assert not any(key in json.dumps(data) for key in ("account_id", "private", "fake-only"))
+    sdk.GetExecrptsReq.assert_called_once_with(account_id="A")
+    sdk.py_gmi_place_order.assert_not_called()
+    sdk.py_gmi_cancel_order.assert_not_called()
+    snapshot = gm._query(sdk, "A", "fake-only")
+    assert "fills" not in snapshot and "broker_status" not in snapshot["orders"][0]
+    sdk.py_gmi_get_execution_reports.assert_called_once()
+    monkeypatch.setenv("GMTRADE_SIM_ACCOUNT_ID", "A")
+    monkeypatch.setenv("GMTRADE_SIM_TOKEN", "fake-only")
+    adapter = gm.GmtradeBroker(None)
+    reader = AsyncMock(return_value=data)
+    monkeypatch.setattr(adapter, "_read", reader)
+    assert await adapter.day_activity(adapter.account) == data
+    with pytest.raises(AuthenticationRequired):
+        await adapter.day_activity(dict(adapter.account, broker_account_id="B"))
+    with pytest.raises(GatewayError):
+        await adapter.day_activity(adapter.account, "2020-01-01T00:00:00+00:00")
+    reader.assert_awaited_once_with(activity=True)
+
+
+@pytest.mark.parametrize("fault", [
+    "account_id", "symbol", "side", "price", "volume", "exec_id", "exec_type", "cl_ord_id",
+    "duplicate", "missing", "unavailable", "stale_order", "stale_fill",
+])
+def test_activity_invalid(activity_sdk, fault):
+    sdk = activity_sdk
+    reports = sdk.ExecRpts.FromString.return_value.data
+    if fault == "duplicate":
+        reports.append(reports[0])
+    elif fault == "missing":
+        reports.pop(0)
+    elif fault == "unavailable":
+        sdk.py_gmi_get_execution_reports.return_value = (1, b"")
+    elif fault in ("stale_order", "stale_fill"):
+        row = reports[0] if fault == "stale_fill" else sdk.Orders.FromString.return_value.data[0]
+        row.created_at = Record(nanos=0, ToDatetime=Mock(
+            return_value=datetime.now(gm._SHANGHAI) - timedelta(days=1)))
+    else:
+        setattr(reports[0], fault, {"account_id": "B", "symbol": "SZSE.000001", "side": 2, "price": 11,
+                                    "volume": 90, "exec_id": " ", "exec_type": 16, "cl_ord_id": "other"}[fault])
+    with pytest.raises(GatewayError):
+        gm._query(sdk, "A", "fake-only", activity=True)
+
+
+@pytest.mark.parametrize("outcome, status", [
+    (probe._OK, "ok"), (probe._NO_FILTER, "isolation_error"), (probe._INVALID, "invalid_sdk"),
+    (0, "load_failed"), (-11, "load_failed"), (subprocess.TimeoutExpired("private", 10), "timeout"),
+])
+def test_preflight(monkeypatch, outcome, status):
+    monkeypatch.setenv("GMTRADE_SIM_TOKEN", "private")
+    monkeypatch.setattr(probe, "sys", Record(platform="linux", implementation=Record(name="cpython"),
+                                            version_info=(3, 10), executable=sys.executable))
+    monkeypatch.setattr(probe.platform, "machine", Mock(return_value="x86_64"))
+    monkeypatch.setattr(probe.platform, "libc_ver", Mock(return_value=("glibc", "2.36")))
+    monkeypatch.setattr(probe, "version", {"gmtrade": "3.0.6", "protobuf": "3.20.3"}.__getitem__)
+    run = Mock(return_value=Record(returncode=outcome, stderr=b"private"),
+               side_effect=outcome if isinstance(outcome, Exception) else None)
+    monkeypatch.setattr(probe.subprocess, "run", run)
+    report = gm.gmtrade_preflight()
+    assert report["native_status"] == status and not report["account_checked"]
+    assert bool(report["blockers"]) == (status != "ok")
+    assert "private" not in json.dumps(report) and "private" not in str(run.call_args)
+    args, kwargs = run.call_args
+    assert args[0] == [sys.executable, "-I", "-m", probe.__name__]
+    assert kwargs["env"] == {} and kwargs["timeout"] == 10
+    assert all(kwargs[stream] == subprocess.DEVNULL for stream in ("stdin", "stdout", "stderr"))
+
+
+def test_preflight_blocked(monkeypatch):
+    monkeypatch.setattr(probe, "sys", Record(platform="darwin", implementation=Record(name="cpython"),
+                                            version_info=(3, 12)))
+    monkeypatch.setattr(probe, "version", Mock(side_effect=[probe.PackageNotFoundError("gmtrade"), "4.0.0"]))
+    run = Mock()
+    monkeypatch.setattr(probe.subprocess, "run", run)
+    report = gm.gmtrade_preflight()
+    run.assert_not_called()
+    assert report["sdk_version"] is None and report["native_status"] == "skipped"
+    assert not any(report[k] for k in ("platform_ok", "python_ok", "protobuf_ok", "account_checked"))
+    assert report["blockers"]
+
+
+def test_native_probe(monkeypatch):
+    trade = Mock()
+    trade.get_version.return_value = "3.0.6"
+    trade.gmi_get_c_version.return_value = "native"
+    for request in (trade.GetCashReq, trade.GetPositionsReq, trade.GetOrdersReq, trade.GetExecrptsReq):
+        request.FromString.return_value.account_id = "offline"
+    for response in (trade.Cashes, trade.Positions, trade.Orders, trade.ExecRpts):
+        response.FromString.return_value.data = []
+    monkeypatch.setitem(sys.modules, "gmtrade.api", Record(trade=trade))
+    extension = Record(__loader__=None)
+    monkeypatch.setitem(sys.modules, "gmtrade.csdk", Record(c_sdk=extension))
+    monkeypatch.setattr(probe, "version", {"gmtrade": "3.0.6", "protobuf": "3.20.3"}.__getitem__)
+    network = Mock(side_effect=OSError())
+    monkeypatch.setattr(probe, "_deny_network", network)
+    assert probe._probe() == probe._NO_FILTER
+    trade.get_version.assert_not_called()
+    network.side_effect = None
+    assert probe._probe() == probe._INVALID
+    extension.__loader__ = probe.ExtensionFileLoader("gmtrade.csdk.c_sdk", "synthetic.so")
+    assert probe._probe() == probe._OK
+    trade.GetExecrptsReq.FromString.return_value.account_id = "wrong"
+    assert probe._probe() == probe._INVALID
+    for function in (trade.set_endpoint, trade.set_token, trade.py_gmi_login, trade.py_gmi_get_cash,
+                     trade.py_gmi_get_execution_reports, trade.py_gmi_place_order, trade.py_gmi_cancel_order):
+        function.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux seccomp only")
+def test_linux_network_filter():
+    import ctypes.util
+
+    if not ctypes.util.find_library("seccomp"):
+        pytest.skip("libseccomp unavailable")
+    program = """
+import errno, socket
+from broker_gateway.adapters.gmtrade_probe import _deny_network
+_deny_network()
+try:
+    socket.socket()
+except PermissionError as error:
+    assert error.errno == errno.EPERM
+else:
+    raise AssertionError("network not blocked")
+"""
+    subprocess.run([sys.executable, "-c", program], check=True, timeout=5,
+                   env={"PYTHONPATH": str(Path(gm.__file__).parents[2])})

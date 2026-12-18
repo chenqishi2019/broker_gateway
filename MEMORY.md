@@ -27,3 +27,4 @@
 - 2026-12-15 断线过期指令仅在原事件账本连续、期限已过且无本地命令时确认未提交。参见 [verify_expired](docs/Protocol.md#expired-deliveries-across-connections) 和 tests/test_expiry_verification.py。
 
 - 2026-12-18 老虎只读 OAuth：见 [Tiger](docs/Tiger.md)。3.9.5 默认请求全部权限，登录和刷新必须检查实际返回的 scope，不能用 SDK 推算值确认授权。
+- 2026-12-18 多渠道联调见 [Tiger](docs/Tiger.md#模拟策略专用网关)、[掘金](docs/Gmtrade.md) 和 [Windows QMT](docs/QMT.md)。原老虎只读凭证与独立 PAPER 目录不得混用。订单回执冲突按未知处理，撤单核对原单且等终态。掘金 day-activity 为本机独占只读查询。环境检查不能证明模拟账户可用。

@@ -1,10 +1,10 @@
 # tiger_oauth._open_browser
 
 ## Inputs
-SDK loopback PKCE authorization URL.
+PKCE URL and exact requested scope string.
 
 ## Outputs
-Open in local default browser with no URL in stdout, logs or errors. Fail if not opened.
+Open only matching S256 authorization; no URL output.
 
 ## SQL schema
-No SQL.
+No direct SQL.

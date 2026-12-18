@@ -4,8 +4,11 @@
 
 ```text
 CLI channels → local SDK metadata or file verification (no authentication)
+  ├─ channels --broker gmtrade → disposable Linux native library check (network blocked)
+  └─ scripts/qmt_probe.py → standalone Windows metadata and SDK hashes only
 CLI init → Settings → make_broker
   ├─ futu → simulation execution path below
+  ├─ tiger_paper → dedicated OAuth → sole PAPER check → simulation execution path
   ├─ tiger / gmtrade → read-only account verification → paused snapshot → WSS
   └─ mock → local integration fixtures
 ```
@@ -22,14 +25,18 @@ CLI init → Settings → make_broker
                                                   │   → 按委托编号或唯一备注对账
                                                   │   → SQLite meta 记录沪深账户当日各股不可卖数量
                                                   │   → 核对剩余现金、可卖股数和持仓限额
+                                                  ├─ TigerPaperBroker → 预览、单次委托、历史对账
                                                   └─ FutuBroker（仅模拟）
                                                        ↔ 富途官方 HTTP API
+本地 day-activity → 独占目录锁 → 掘金当日委托、逐笔成交（不传平台）
+本地 login-tiger --paper-trading → 临时凭证 → 唯一 PAPER 核验 → 独立模拟授权目录
 本地 login-tiger → 老虎 OAuth PKCE → 本机只读凭证 → 校验 PAPER → 查询（不开放委托）
 本地 login-futu → 富途 WebAPI OAuth PKCE → 本机凭证 → 模拟查询、下单、撤单
 本地 doctor → 模拟账户查询 → 当前凭证的权限摘要（仅本机）
 本地 select-account → 选择同步账户，默认禁止新委托
 本地 authorize --enable-trading → 核对账户、运行、标的、限额、期限
-    ├─ 默认 → 同时检查 trade:read 和 trade:write
+    ├─ 老虎模拟交易 → 仅限已选 tiger_paper 账户和独立授权
+    ├─ 富途默认 → 同时检查 trade:read 和 trade:write
     └─ 加 --futu-cn-simulate → 已选沪深模拟账户，限 quote:read 和可选 quote:write
                              → 模拟写请求遇 401/403 时暂停新单，报告 auth_required
 本地 CLI → 选择账户/授权运行/暂停 → 私有配置文件

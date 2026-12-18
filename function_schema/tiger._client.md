@@ -1,10 +1,10 @@
 # tiger._client
 
 ## Inputs
-Validated private configuration from tiger.json and the gateway state directory (Path).
+Private Tiger config, state directory, optional one-shot mutation gate.
 
 ## Outputs
-Require both installed and imported Tiger SDK version 3.9.5. Create an isolated TradeClient with an account-bound read allowlist and response checks before domain parsing. Disable dynamic domain selection, ambient credentials, SDK logging, general retries and legacy token refresh. In OAuth mode attach only the directory's read-only OAuth2Authentication, without a private key or signature fallback. OAuth renewal stays within the validated local session. No account query during construction.
+Account-bound isolated Tiger 3.9.5 client. Read only for original three-scope OAuth or legacy signatures. Only oauth2_paper can attach an explicit single mutation gate. No logging, fallback, ambient keys or automatic retries.
 
 ## SQL schema
-No SQL access.
+No direct SQL.

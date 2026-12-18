@@ -7,7 +7,9 @@ import getpass
 import json
 import os
 import re
+import shutil
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -30,12 +32,15 @@ def build_parser() -> argparse.ArgumentParser:
     init = commands.add_parser("init", help="配置连接地址，默认保持交易关闭")
     init.add_argument("--url", default=DEFAULT_URL)
     init.add_argument("--name", default="my-gateway")
-    init.add_argument("--broker", choices=SYNC_BROKERS, default="futu", help="老虎与掘金仿真仅支持只读同步")
+    init.add_argument("--broker", choices=SYNC_BROKERS, default="futu", help="tiger、gmtrade 只读。tiger_paper 是独立的老虎模拟交易目录。")
     channels = commands.add_parser("channels", help="本机渠道与依赖检查，无需初始化或登录")
     channels.add_argument("--broker", choices=tuple(CHANNELS))
     commands.add_parser("pair", help="隐藏输入平台临时码，保存单设备连接凭证")
     commands.add_parser("login-futu", help="本地浏览器 OAuth PKCE 授权")
-    commands.add_parser("login-tiger", help="老虎 PAPER 模拟账户浏览器只读授权")
+    tiger = commands.add_parser("login-tiger", help="老虎 PAPER 浏览器授权，默认只读")
+    tiger.add_argument("--paper-trading", action="store_true", help="仅 tiger_paper 目录，申请模拟账户委托权限")
+    activity = commands.add_parser("day-activity", help="本机查看掘金仿真当日委托与成交")
+    activity.add_argument("--account", required=True, help="已选账户的 account_ref")
     commands.add_parser("accounts", help="仅在本地列出可用模拟账户")
     select = commands.add_parser("select-account", help="批准向平台同步某账户；交易仍关闭")
     select.add_argument("--account", required=True)
@@ -70,6 +75,9 @@ def make_broker(settings: Settings):
     if name == "tiger":
         from .adapters.tiger import TigerBroker
         return TigerBroker(settings)
+    if name == "tiger_paper":
+        from .adapters.tiger import TigerPaperBroker
+        return TigerPaperBroker(settings)
     if name == "gmtrade":
         from .adapters.gmtrade import GmtradeBroker
         return GmtradeBroker(settings)
@@ -91,6 +99,11 @@ async def approve_account(settings: Settings, args, broker) -> dict:
     policy = {key: account[key] for key in ("account_ref", "broker_account_id", "broker", "environment", "market")}
     policy.update(allowed_run_id=None, execution_enabled=False, binding_epoch=1)
     if args.command == "authorize":
+        if broker.name == "tiger_paper" and (
+                not args.enable_trading or not args.run.strip() or account["market"] != "CN"
+                or any(previous.get(key) != value for key, value in policy.items()
+                       if key in ("account_ref", "broker_account_id", "broker", "environment", "market"))):
+            raise GatewayError("请先在独立老虎网关选择相同的沪深 PAPER 模拟账户，再授权具体运行。")
         if getattr(args, "futu_cn_simulate", False):
             if (not isinstance(broker, FutuBroker) or not args.enable_trading or not args.run.strip()
                     or account.get("market_id") != 3 or account["market"] != "CN"
@@ -152,15 +165,54 @@ async def doctor(settings: Settings, broker) -> dict:
     return report
 
 
-async def login_tiger(settings: Settings) -> None:
-    if settings.data["broker"] != "tiger":
-        raise GatewayError("login-tiger 需要独立的老虎网关目录。")
+async def _login_tiger_paper(settings: Settings, config: dict) -> None:
+    from .tiger_oauth import login
+
+    active = settings.directory / "tiger-oauth-paper"
+    backup = settings.directory / ".tiger-oauth-paper-previous"
+    if active.is_symlink() or backup.exists() or backup.is_symlink():
+        raise GatewayError("请先在本机核对老虎授权目录及上一份备份。")
+    with tempfile.TemporaryDirectory(dir=settings.directory) as staging:
+        candidate = Settings(Path(staging))
+        candidate.data["broker"] = "tiger_paper"
+        broker = make_broker(candidate)
+        try:
+            login(candidate.directory, paper_trading=True)
+            secure_write(candidate.directory / "tiger.json", config)
+            rows = await broker.list_accounts()
+            if (len(rows) != 1 or rows[0]["broker_account_id"] != config["paper_account"]
+                    or rows[0]["environment"] != "SIMULATE" or rows[0]["market"] != "CN"):
+                raise AuthenticationRequired("未确认唯一的老虎 PAPER 模拟账户。")
+        except GatewayError:
+            raise AuthenticationRequired("未能核验老虎模拟授权，本次凭证未启用。如误授其他账户，请在老虎开发者中心撤销。") from None
+        finally:
+            await broker.close()
+        staged = candidate.directory / active.name
+        if staged.is_symlink() or not staged.is_dir():
+            raise AuthenticationRequired("老虎模拟授权目录缺失。")
+        secure_write(settings.directory / "tiger.json", config)
+        if active.exists():
+            active.rename(backup)
+        try:
+            staged.rename(active)
+        except OSError:
+            if backup.exists():
+                backup.rename(active)
+            raise GatewayError("未能保存老虎模拟授权。") from None
+        if backup.exists():
+            shutil.rmtree(backup)
+
+
+async def login_tiger(settings: Settings, paper_trading: bool = False) -> None:
+    if settings.data["broker"] != ("tiger_paper" if paper_trading else "tiger"):
+        raise GatewayError("login-tiger 需要独立的老虎网关目录。仅 tiger_paper 目录需加 --paper-trading。")
+    mode = "oauth2_paper" if paper_trading else "oauth2"
     from .tiger_oauth import login
 
     path = settings.directory / "tiger.json"
     if path.exists() or path.is_symlink():
         config = read_private(path)
-        if path.is_symlink() or set(config) != {"auth", "paper_account"} or config["auth"] != "oauth2":
+        if path.is_symlink() or set(config) != {"auth", "paper_account"} or config["auth"] != mode:
             raise GatewayError("已有其他老虎配置，请为 OAuth 初始化独立目录。")
         account = config["paper_account"]
     else:
@@ -169,11 +221,16 @@ async def login_tiger(settings: Settings) -> None:
         raise GatewayError("需要 17 位数字的老虎 PAPER 模拟账号。")
     if any(p.get("broker_account_id") != account for p in settings.data.get("accounts", {}).values()):
         raise GatewayError("模拟账号与本机已选账户不一致。")
+    if paper_trading:
+        print("仅限本人核对并授权唯一的 PAPER 模拟账户查询及交易。若涉及真实账户或范围不清，请取消。", flush=True)
+        await _login_tiger_paper(settings, {"auth": mode, "paper_account": account})
+        print("老虎 PAPER 模拟账户已核验，执行仍受本机运行授权限制。")
+        return
     print("请在老虎官方页面仅选择该模拟账户和查询权限。若要求真实账户或交易写入，请取消。", flush=True)
     login(settings.directory)
     first_login = not path.exists()
     broker = make_broker(settings)
-    config = {"auth": "oauth2", "paper_account": account}
+    config = {"auth": mode, "paper_account": account}
     if first_login:
         secure_write(path, config)
     verified = False
@@ -205,7 +262,7 @@ async def run_command(args) -> None:
         raise GatewayError("run init first")
     if args.command == "login-tiger":
         with FileLock(settings.directory / "gateway.lock", timeout=0, mode=0o600):
-            await login_tiger(settings)
+            await login_tiger(settings, args.paper_trading)
         return
     if args.command == "pair":
         code = getpass.getpass("平台临时配对码（隐藏输入）: ").strip()
@@ -232,6 +289,11 @@ async def run_command(args) -> None:
             print("券商授权已保存在本机。")
         elif args.command == "accounts":
             print(json.dumps(await broker.list_accounts(), ensure_ascii=False, indent=2))
+        elif args.command == "day-activity":
+            if broker.name != "gmtrade":
+                raise GatewayError("day-activity 仅用于本机已选掘金仿真账户。")
+            with FileLock(settings.directory / "gateway.lock", timeout=0, mode=0o600):
+                print(json.dumps(await broker.day_activity(settings.policy(args.account)), ensure_ascii=False, indent=2))
         elif args.command in ("select-account", "authorize"):
             print(json.dumps(await approve_account(settings, args, broker), ensure_ascii=False, indent=2))
         elif args.command == "doctor":

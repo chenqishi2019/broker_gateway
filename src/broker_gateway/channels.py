@@ -7,11 +7,12 @@ from importlib.metadata import PackageNotFoundError, version
 
 from .errors import GatewayError
 
-EXECUTION_BROKERS = ("futu", "mock")
+EXECUTION_BROKERS = ("futu", "mock", "tiger_paper")
 SYNC_BROKERS = (*EXECUTION_BROKERS, "tiger", "gmtrade")
 CHANNELS = {
     "futu": ("富途沪深模拟", "simulation", "README.md"),
     "tiger": ("老虎证券模拟", "read_only", "docs/Tiger.md"),
+    "tiger_paper": ("老虎证券沪深模拟交易（待账户验证）", "simulation", "docs/Tiger.md"),
     "gmtrade": ("掘金线上仿真", "read_only", "docs/Gmtrade.md"),
     "huatai": ("华泰证券 QMT", "diagnostics", "docs/Huatai.md"),
     "boci": ("中银证券 QMT", "diagnostics", "docs/BOC.md"),
@@ -37,8 +38,11 @@ def channel_report(broker: str | None = None) -> list[dict]:
         if key == "xtp":
             from .adapters.xtp import xtp_preflight
             item.update(xtp_preflight())
-        elif key in ("tiger", "gmtrade"):
-            package, required = ("tigeropen", "3.9.5") if key == "tiger" else ("gmtrade", "3.0.6")
+        elif key == "gmtrade" and broker == key:
+            from .adapters.gmtrade import gmtrade_preflight
+            item.update(gmtrade_preflight())
+        elif key in ("tiger", "tiger_paper", "gmtrade"):
+            package, required = ("gmtrade", "3.0.6") if key == "gmtrade" else ("tigeropen", "3.9.5")
             if key == "gmtrade" and not (sys.platform == "linux" and platform.machine() == "x86_64"
                                          and sys.implementation.name == "cpython" and sys.version_info[:2] == (3, 10)):
                 item["blockers"].append("需要 Linux x86_64 和 CPython 3.10。")
@@ -61,6 +65,7 @@ def channel_report(broker: str | None = None) -> list[dict]:
                 item["sdk_version"] = None
             item["blockers"].append("有 macOS SDK，仍需核验终端外访问仿真账户的权限与接口。")
         elif key in ("huatai", "boci"):
+            item["windows_probe"] = rf'py -3.12 -I -S -B .\scripts\qmt_probe.py {key} "D:\QMT模拟" "D:\xtquant"'
             item["blockers"].append("依赖 Windows 终端，当前 macOS/Linux 网关无法直连 MiniQMT。")
             item["blockers"].append("需确认模拟账号与 XtQuant 权限。" if key == "huatai"
                                     else "需确认中银可开通支持外部 API 的独立模拟账户。")

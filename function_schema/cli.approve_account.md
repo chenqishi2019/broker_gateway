@@ -21,3 +21,6 @@ No direct SQL; persistence is private JSON files (0600) or calls documented Stor
 只读渠道只允许 select-account，同一账户必须符合配置的模拟渠道。authorize 在访问券商前拒绝。
 
 无直接 SQL。
+
+## Tiger PAPER
+Require an already selected exact SIMULATE/CN identity in the dedicated tiger_paper profile and explicit nonempty local run grant. Original tiger remains read only.
