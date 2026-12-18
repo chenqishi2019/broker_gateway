@@ -4,7 +4,7 @@
 Isolated fixture for the Windows installer and digest.
 
 ## Outputs
-Check explicit selection, missing and successful local file checks, and that login and trading remain disabled.
+Check explicit selection, missing and successful local file checks, the standalone demo and probe links, and that login and trading remain disabled.
 
 ## SQL schema
 No SQL.

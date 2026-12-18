@@ -2,6 +2,7 @@ import hashlib
 import json
 
 from broker_gateway.adapters import emt
+from broker_gateway.channels import channel_report
 
 
 def test_package_checks_never_authorize_login(monkeypatch, tmp_path):
@@ -30,6 +31,9 @@ def test_windows_installer_is_never_executed(monkeypatch, tmp_path):
     content = b"x" * (1024 * 1024 + 1)
     path.write_bytes(content)
     monkeypatch.setattr(emt, "_INSTALLER", (len(content), hashlib.sha256(content).hexdigest()))
-    report = emt.emquant_preflight()
+    report, = channel_report("emquant")
+    assert report["mode"] == "diagnostics" and report["guide"] == "docs/Emquant.md"
+    assert report["windows_probe"].endswith("emquant_probe.py")
+    assert report["offline_demo"].endswith("emquant_probe.py --demo")
     assert report["installer_status"] == "verified"
     assert not report["ready"] and not report["test_identity_verified"]

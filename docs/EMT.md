@@ -1,6 +1,6 @@
 # 东方财富证券 EMT 与东财掘金自检
 
-**两项目前均限离线检查。** EMT 使用柜台 SDK。东财掘金依赖 Windows 桌面终端。自检只读用户指定的下载包，不解压、不运行、不登录，不访问已安装的终端或账户。
+**两项目前均限离线检查。** EMT 使用柜台 SDK。东财掘金依赖 Windows 桌面终端。`channels` 只核对指定的下载包，不解压、不运行、不登录。东财掘金独立的[合成演练与终端导出核对](Emquant.md)由本人另行运行。
 
 ## EMT 极速交易 API
 
@@ -22,7 +22,7 @@ EMT_SDK_DIR="/本机下载目录" .venv/bin/broker-gateway channels --broker emt
 EMQUANT_INSTALLER="/本机下载目录/Emgm3-x64-3.24.2.1.exe" .venv/bin/broker-gateway channels --broker emquant
 ```
 
-`installer_status=verified` 仅代表原始下载包与记录一致。按[官方快速开始](https://emt.18.cn/api/quant-help/guide/guide.html)，需要在 Windows 终端内选择仿真交易，账户管理中可以创建仿真账户并设置费用和资金。终端也支持实盘。当前网关运行于 macOS / Linux，尚无该 Windows 终端的账户和回报接入。此渠道不能代用其他掘金服务的登录。
+`installer_status=verified` 仅代表原始下载包与记录一致。按[官方快速开始](https://emt.18.cn/api/quant-help/guide/guide.html)，需要在 Windows 终端内选择仿真交易，账户管理中可以创建仿真账户并设置费用和资金。终端也支持实盘。独立工具可核对四份 CSV，文件无法证明仿真身份。此渠道不能代用其他掘金服务的登录。
 
 ## 2026-12-17 复核记录
 

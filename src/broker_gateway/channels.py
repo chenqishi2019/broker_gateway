@@ -18,7 +18,7 @@ CHANNELS = {
     "boci": ("中银证券 QMT", "diagnostics", "docs/BOC.md"),
     "xtp": ("中泰证券 XTP", "diagnostics", "docs/XTP.md"),
     "emt": ("东方财富证券 EMT", "diagnostics", "docs/EMT.md"),
-    "emquant": ("东财掘金", "diagnostics", "docs/EMT.md"),
+    "emquant": ("东财掘金独立端", "diagnostics", "docs/Emquant.md"),
     "miaoxiang": ("东方财富妙想模拟组合", "diagnostics", "docs/Miaoxiang.md"),
     "supermind": ("同花顺 SuperMind", "diagnostics", "docs/SuperMind.md"),
     "longbridge": ("长桥模拟", "diagnostics", "docs/Channels.md"),

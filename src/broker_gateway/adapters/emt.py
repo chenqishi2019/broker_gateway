@@ -53,11 +53,13 @@ def emquant_preflight(installer: str | Path | None = None) -> dict:
     blockers = []
     if status != "verified":
         blockers.append("用 EMQUANT_INSTALLER 指定东财掘金 3.24.2.1 的官方安装包文件。")
-    blockers.append("东财掘金需要 Windows 终端选择仿真账户。网关暂不支持该终端，未验证账户身份。")
+    blockers.append("可先用合成数据自检。核对导出文件需要 Windows 东财掘金独立端。文件不能证明仿真身份，未开放配对、同步和交易。")
     return {
         "broker": "emquant",
         "terminal_version": "3.24.2.1",
         "installer_status": status,
+        "offline_demo": "python3 -I -S -B scripts/emquant_probe.py --demo",
+        "windows_probe": r"py -3.12 -I -S -B .\scripts\emquant_probe.py",
         "test_identity_verified": False,
         "ready": False,
         "blockers": blockers,

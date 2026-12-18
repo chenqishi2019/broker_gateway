@@ -1,5 +1,7 @@
 # Gateway maintenance notes
 
+- 2026-12-18 [东财掘金本机自检](docs/Emquant.md) 先用 `python3 -I -S -B scripts/emquant_probe.py --demo`，无需安装 SDK。只核对本人选择的仿真输出子目录。文件不证明在线或仿真身份，禁止开启文件单输入或复用其他渠道的配对。
+
 - 2026-12-17 先运行 `channels`，区分官方文件检查、离线 SDK 验证和本人账户联调。支持条件及文档索引见[渠道清单](docs/Channels.md)，包括[老虎](docs/Tiger.md)、[掘金线上仿真](docs/Gmtrade.md)、[华泰](docs/Huatai.md)、[中银](docs/BOC.md)、[中泰](docs/XTP.md)、[东财](docs/EMT.md)、[妙想](docs/Miaoxiang.md)和[同花顺](docs/SuperMind.md)。每渠道使用独立状态目录，试用渠道不授权写入。
 
 - 2026-12-15 同一 WebAPI 登录只列行情与自选列表权限时，已实测一次沪深模拟下单、撤单成功，零成交。勿要求用户选择真实综合账户。首次接入只同步，另行确认自动模拟范围后才可在原授权命令加 `--futu-cn-simulate`，详情见 [实测与权限边界](docs/Futu_WebAPI_Contract.md#consent-and-discovery) 和 [本地授权步骤](README.md#可选操作--让策略使用模拟账户)。

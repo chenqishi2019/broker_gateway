@@ -5,6 +5,10 @@
 ```text
 CLI channels → local SDK metadata or file verification (no authentication)
   ├─ channels --broker gmtrade → disposable Linux native library check (network blocked)
+  ├─ emquant → [separate owner-run scripts/emquant_probe.py, never WSS]
+  │    ├─ --demo → synthetic buy/sell/cancel field checks → partial fill and cancellation snapshots
+  │    ├─ --installer → local binary size and SHA-256 only
+  │    └─ selected output folder → stable reads of four CSVs → reconcile → local summary or details
   └─ scripts/qmt_probe.py → standalone Windows metadata and SDK hashes only
 CLI init → Settings → make_broker
   ├─ futu → simulation execution path below

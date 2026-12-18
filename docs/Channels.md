@@ -6,6 +6,7 @@
 .venv/bin/broker-gateway channels
 .venv/bin/broker-gateway channels --broker tiger_paper
 .venv/bin/broker-gateway channels --broker gmtrade
+.venv/bin/broker-gateway channels --broker emquant
 ```
 
 | 渠道 | 当前能做什么 | 还需要确认 |
@@ -17,7 +18,8 @@
 | [华泰](Huatai.md) · huatai | [Windows 模拟终端和 SDK 文件检查](QMT.md) | 模拟号、极简模式和外部 API 权限 |
 | [中银证券](BOC.md) · boci | [Windows 终端和 SDK 文件检查](QMT.md) | 独立模拟账户以及程序查询和委托权限 |
 | [中泰 XTP](XTP.md) · xtp | 核验本地官方 SDK 文件和系统 | 独立兼容环境、获批现货测试地址、账户身份 |
-| [东方财富证券 EMT 与东财掘金](EMT.md) · emt / emquant | 核验本地 SDK 或安装包 | EMT 测试账号与地址，或独立 Windows 仿真终端 |
+| [东财掘金独立端](Emquant.md) · emquant | 跨平台合成演练、安装包与本机导出文件只读核对 | Windows 仿真终端实测、可信环境和同步时效检查 |
+| [东方财富证券 EMT](EMT.md) · emt | 核验本地 SDK | EMT 测试账号与地址 |
 | [东方财富妙想](Miaoxiang.md) · miaoxiang | 静态核对技能包，不运行第三方脚本 | 组合身份、访问安全和查询限额 |
 | [同花顺](SuperMind.md) · supermind | 检查包版本，已在 Mac 验证 SDK 可导入 | 脱离客户端的仿真权限 |
 | [长桥](https://open.longbridge.com/zh-CN/docs/qa/general) · longbridge | 查询市场范围 | 官方未列出沪深 A 股模拟委托支持 |

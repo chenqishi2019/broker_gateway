@@ -1,5 +1,9 @@
 # Gateway protocol v1
 
+## Eastmoney Quant local diagnostics
+
+[`emquant`](Emquant.md) has no device identity, account event or execution messages. The standalone probe validates synthetic data or explicitly selected local outputs. The CSV protocol does not attest to a SIMULATE environment, snapshot freshness or a live session. Never publish these records as account snapshots. Buy, sell and cancellation previews map fields in memory only. Only a matching execution report counts as a fill. A cancellation request or rejection cannot unlock funds.
+
 ## Read-only providers
 
 The local channel inventory never enters WSS. Each adapter uses its own state directory and pairing. Tiger and MyQuant report `broker=tiger` or `broker=gmtrade`, `environment=SIMULATE`, `market=CN`, `status=paused`, `allowed_run_id=null` and only `execution_enabled=false` in the policy. Authentication errors or failed checks must not publish fabricated zero balances or holdings. No order, cancellation, reservation or expiry-verification capability is granted. Futu simulation, the dedicated tiger_paper profile and the local software fixture can use the execution protocol. Diagnostics-only channels cannot pair through an adapter.
