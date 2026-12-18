@@ -14,6 +14,7 @@ ACCOUNT = "20000000000000001"
 POLICY = {"account_ref": account_reference("tiger", ACCOUNT), "broker_account_id": ACCOUNT,
           "broker": "tiger", "market": "CN", "environment": "SIMULATE", "execution_enabled": False}
 CONFIG = {"paper_account": ACCOUNT, "tiger_id": "offline", "private_key": "private-placeholder"}
+OAUTH = {"paper_account": ACCOUNT, "auth": "oauth2"}
 
 
 @pytest.fixture
@@ -69,6 +70,19 @@ async def test_requires_unique_paper(paper, profiles):
     client.get_open_orders.assert_not_called()
 
 
+async def test_oauth_rejects_extra_profiles(paper):
+    broker, client = paper
+    client.get_managed_accounts.return_value.append(Row(account="87654321", account_type="STANDARD"))
+    account, = await broker.list_accounts()
+    assert account["broker_account_id"] == ACCOUNT
+    secure_write(broker.path, OAUTH)
+    with pytest.raises(AuthenticationRequired):
+        await broker.snapshot(POLICY)
+    client.get_prime_assets.assert_not_called()
+    client.get_positions.assert_not_called()
+    client.get_open_orders.assert_not_called()
+
+
 async def test_no_mutations_or_history(paper):
     broker, client = paper
     callback = Mock()
@@ -114,9 +128,11 @@ async def test_local_config_and_redaction(paper):
     broker.path.chmod(0o644)
     with pytest.raises(GatewayError, match="0600"):
         await broker.list_accounts()
-    secure_write(broker.path, dict(CONFIG, paper_account="12345678"))
-    with pytest.raises(AuthenticationRequired):
-        await broker.list_accounts()
+    for invalid in (dict(CONFIG, paper_account="12345678"), dict(CONFIG, auth="oauth2"),
+                    dict(OAUTH, token="token-placeholder"), dict(OAUTH, auth="unknown")):
+        secure_write(broker.path, invalid)
+        with pytest.raises(AuthenticationRequired):
+            await broker.list_accounts()
     client.get_managed_accounts.assert_not_called()
     secure_write(broker.path, CONFIG)
     client.get_managed_accounts.side_effect = RuntimeError("private-placeholder")
@@ -164,8 +180,16 @@ def sdk(tmp_path, monkeypatch):
     return broker, post, responses
 
 
-async def test_sdk_offline(sdk, monkeypatch, caplog):
+@pytest.mark.parametrize("oauth", [False, True])
+async def test_sdk_offline(sdk, monkeypatch, caplog, oauth):
     broker, post, _ = sdk
+    if oauth:
+        from tigeropen.auth.oauth2 import OAuth2Authentication
+        secure_write(broker.path, OAUTH)
+        session = Mock()
+        session.get_access_token.return_value = "oauth-placeholder"
+        auth = Mock(return_value=OAuth2Authentication(session))
+        monkeypatch.setattr("broker_gateway.tiger_oauth.authentication", auth)
     monkeypatch.setenv("TIGEROPEN_SERVER_URL", "https://example.invalid")
     with pytest.raises(GatewayError, match="isolated"):
         await broker.list_accounts()
@@ -175,6 +199,13 @@ async def test_sdk_offline(sdk, monkeypatch, caplog):
     assert post.call_count == 6
     assert all(call.args[0] == "https://openapi.tigerfintech.com/gateway" for call in post.call_args_list)
     requests = [call.args[3] for call in post.call_args_list]
+    if oauth:
+        auth.assert_called_once_with(broker.path.parent)
+        assert all(call.args[2]["Authorization"] == "Bearer oauth-placeholder" for call in post.call_args_list)
+        assert all(not (req.keys() & {"sign", "sign_type", "tiger_id"}) for req in requests)
+        assert "oauth-placeholder" not in caplog.text + json.dumps(snapshot)
+    else:
+        assert all(req["sign"] == "offline-signature" for req in requests)
     assert [r["method"] for r in requests] == [
         "accounts", "prime_assets", "positions", "active_orders", "prime_assets", "positions"]
     for request in requests:
@@ -187,6 +218,26 @@ async def test_sdk_offline(sdk, monkeypatch, caplog):
     assert snapshot["positions"][0]["stock_id"] == "600000.XSHG"
     assert snapshot["orders"][0]["side"] == 2
     assert snapshot["orders"][0]["status"] == 3
+
+
+async def test_sdk_oauth_failure(sdk, monkeypatch, caplog):
+    from tigeropen.auth.oauth2 import OAuth2Authentication
+
+    broker, post, _ = sdk
+    secure_write(broker.path, OAUTH)
+    caplog.set_level("DEBUG")
+    session = Mock()
+    session.get_access_token.side_effect = RuntimeError("oauth-placeholder")
+    auth = Mock(return_value=OAuth2Authentication(session))
+    monkeypatch.setattr("broker_gateway.tiger_oauth.authentication", auth)
+    sign = Mock()
+    monkeypatch.setattr("tigeropen.tiger_open_client.sign_with_rsa", sign)
+    with pytest.raises(GatewayError) as caught:
+        await broker.snapshot(POLICY)
+    session.get_access_token.assert_called_once_with()
+    sign.assert_not_called()
+    post.assert_not_called()
+    assert "oauth-placeholder" not in str(caught.value) + caplog.text
 
 
 @pytest.mark.parametrize("index, response", [

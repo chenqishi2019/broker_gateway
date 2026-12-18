@@ -4,7 +4,7 @@
 Isolated paper fixture and temporary directory.
 
 ## Outputs
-Require private local explicit account selection and redact provider errors.
+Require private local explicit account selection, reject mixed or unknown authentication settings and redact provider errors.
 
 ## SQL schema
 No SQL access.

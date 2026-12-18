@@ -25,3 +25,5 @@
 
 - 2026-12-15 平台重启时 WebSocket 握手可能短暂返回 502。websockets 16.1.1 通过 InvalidStatus 报告，已在原地址退避重连。回归命令为 `.venv/bin/python -m pytest -q tests/test_transport.py -k handshake_retry_policy`，见 [握手中断处理](docs/Protocol.md#interrupted-upgrades)。
 - 2026-12-15 断线过期指令仅在原事件账本连续、期限已过且无本地命令时确认未提交。参见 [verify_expired](docs/Protocol.md#expired-deliveries-across-connections) 和 tests/test_expiry_verification.py。
+
+- 2026-12-18 老虎只读 OAuth：见 [Tiger](docs/Tiger.md)。3.9.5 默认请求全部权限，登录和刷新必须检查实际返回的 scope，不能用 SDK 推算值确认授权。

@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 from importlib.metadata import version
+from pathlib import Path
 
 from ..config import account_reference, decimal_value, read_private, utc_now
 from ..errors import AuthenticationRequired, BrokerRejected, GatewayError
@@ -33,7 +34,7 @@ def _checked_response(method: str, response: dict) -> dict:
     return dict(response, data=data)
 
 
-def _client(credentials: dict):
+def _client(credentials: dict, directory: Path):
     # The SDK automatically loads environment keys and searches the current
     # directory for account, token and server overrides. Never inherit these.
     if any(key.startswith("TIGEROPEN_") for key in os.environ):
@@ -63,10 +64,18 @@ def _client(credentials: dict):
     logger.propagate = False
     with tempfile.TemporaryDirectory() as empty:
         config = TigerOpenClientConfig(enable_dynamic_domain=False, props_path=empty)
-        config.tiger_id = credentials["tiger_id"]
         config.account = credentials["paper_account"]
-        config.private_key = credentials["private_key"]
-        config.token = credentials.get("token")
+        if credentials.get("auth") == "oauth2":
+            from tigeropen.auth.oauth2 import OAuth2Authentication
+            from ..tiger_oauth import authentication
+
+            config.authentication = authentication(directory)
+            if not isinstance(config.authentication, OAuth2Authentication):
+                raise AuthenticationRequired("Tiger requires read-only OAuth authorization")
+        else:
+            config.tiger_id = credentials["tiger_id"]
+            config.private_key = credentials["private_key"]
+            config.token = credentials.get("token")
         config.token_refresh_duration = 0
         config.retry_max_tries = 0
         if not config.is_paper or config.server_url != "https://openapi.tigerfintech.com/gateway":
@@ -152,9 +161,10 @@ class TigerBroker:
         try:
             credentials = read_private(self.path)
             account = credentials.get("paper_account")
+            oauth = credentials.keys() == {"paper_account", "auth"} and credentials["auth"] == "oauth2"
+            signed = credentials.keys() - {"token"} == {"paper_account", "tiger_id", "private_key"}
             if (not isinstance(account, str) or not re.fullmatch(r"[0-9]{17}", account)
-                    or credentials.keys() - {"paper_account", "tiger_id", "private_key", "token"}
-                    or not {"private_key", "tiger_id"} <= credentials.keys()
+                    or not (oauth or signed)
                     or any(not isinstance(v, str) or not v.strip() for v in credentials.values())):
                 raise AuthenticationRequired("configure Tiger paper credentials in private tiger.json")
 
@@ -166,10 +176,10 @@ class TigerBroker:
                     or policy.get("execution_enabled") or policy.get("allowed_run_id")):
                 raise AuthenticationRequired("Tiger requires a matching read-only paper policy")
 
-            client = _client(credentials)
+            client = _client(credentials, self.path.parent)
             profiles = client.get_managed_accounts(account=account)
             matches = [row for row in profiles if str(row.account) == account]
-            if len(matches) != 1 or matches[0].account_type != "PAPER":
+            if len(matches) != 1 or matches[0].account_type != "PAPER" or (oauth and len(profiles) != 1):
                 raise AuthenticationRequired("Tiger did not confirm the selected PAPER account")
             if operation == "accounts":
                 return [dict(identity, name="老虎证券 · 沪深模拟（只读）")]

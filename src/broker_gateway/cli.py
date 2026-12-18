@@ -6,6 +6,7 @@ import asyncio
 import getpass
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -16,7 +17,7 @@ from .adapters.futu import FutuBroker, normalize_symbol
 from .adapters.mock import MockBroker
 from .channels import CHANNELS, EXECUTION_BROKERS, SYNC_BROKERS, channel_report
 from .client import GatewayClient, connect_socket, pair
-from .config import DEFAULT_URL, Settings, decimal_value, read_private, validate_url
+from .config import DEFAULT_URL, Settings, decimal_value, read_private, secure_write, validate_url
 from .errors import AuthenticationRequired, GatewayError
 from .execution import ExecutionEngine
 from .store import Store
@@ -34,6 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
     channels.add_argument("--broker", choices=tuple(CHANNELS))
     commands.add_parser("pair", help="隐藏输入平台临时码，保存单设备连接凭证")
     commands.add_parser("login-futu", help="本地浏览器 OAuth PKCE 授权")
+    commands.add_parser("login-tiger", help="老虎 PAPER 模拟账户浏览器只读授权")
     commands.add_parser("accounts", help="仅在本地列出可用模拟账户")
     select = commands.add_parser("select-account", help="批准向平台同步某账户；交易仍关闭")
     select.add_argument("--account", required=True)
@@ -150,6 +152,43 @@ async def doctor(settings: Settings, broker) -> dict:
     return report
 
 
+async def login_tiger(settings: Settings) -> None:
+    if settings.data["broker"] != "tiger":
+        raise GatewayError("login-tiger 需要独立的老虎网关目录。")
+    from .tiger_oauth import login
+
+    path = settings.directory / "tiger.json"
+    if path.exists() or path.is_symlink():
+        config = read_private(path)
+        if path.is_symlink() or set(config) != {"auth", "paper_account"} or config["auth"] != "oauth2":
+            raise GatewayError("已有其他老虎配置，请为 OAuth 初始化独立目录。")
+        account = config["paper_account"]
+    else:
+        account = getpass.getpass("老虎 17 位 PAPER 模拟账号（隐藏输入）: ").strip()
+    if not isinstance(account, str) or not re.fullmatch(r"[0-9]{17}", account):
+        raise GatewayError("需要 17 位数字的老虎 PAPER 模拟账号。")
+    if any(p.get("broker_account_id") != account for p in settings.data.get("accounts", {}).values()):
+        raise GatewayError("模拟账号与本机已选账户不一致。")
+    print("请在老虎官方页面仅选择该模拟账户和查询权限。若要求真实账户或交易写入，请取消。", flush=True)
+    login(settings.directory)
+    first_login = not path.exists()
+    broker = make_broker(settings)
+    config = {"auth": "oauth2", "paper_account": account}
+    if first_login:
+        secure_write(path, config)
+    verified = False
+    try:
+        rows = await broker.list_accounts()
+        if len(rows) != 1 or rows[0].get("broker_account_id") != account or rows[0].get("environment") != "SIMULATE":
+            raise AuthenticationRequired("未确认老虎 PAPER 模拟账户。")
+        verified = True
+    finally:
+        if first_login and not verified and read_private(path) == config:
+            path.unlink()
+        await broker.close()
+    print("老虎 PAPER 模拟账户已核验，限只读查询。")
+
+
 async def run_command(args) -> None:
     if args.command == "channels":
         print(json.dumps(channel_report(args.broker), ensure_ascii=False, indent=2))
@@ -164,6 +203,10 @@ async def run_command(args) -> None:
         return
     if not settings.path.exists():
         raise GatewayError("run init first")
+    if args.command == "login-tiger":
+        with FileLock(settings.directory / "gateway.lock", timeout=0, mode=0o600):
+            await login_tiger(settings)
+        return
     if args.command == "pair":
         code = getpass.getpass("平台临时配对码（隐藏输入）: ").strip()
         if not code:

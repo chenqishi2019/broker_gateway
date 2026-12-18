@@ -24,6 +24,7 @@ CLI init → Settings → make_broker
                                                   │   → 核对剩余现金、可卖股数和持仓限额
                                                   └─ FutuBroker（仅模拟）
                                                        ↔ 富途官方 HTTP API
+本地 login-tiger → 老虎 OAuth PKCE → 本机只读凭证 → 校验 PAPER → 查询（不开放委托）
 本地 login-futu → 富途 WebAPI OAuth PKCE → 本机凭证 → 模拟查询、下单、撤单
 本地 doctor → 模拟账户查询 → 当前凭证的权限摘要（仅本机）
 本地 select-account → 选择同步账户，默认禁止新委托

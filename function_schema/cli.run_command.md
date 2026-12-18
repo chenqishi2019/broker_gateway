@@ -20,3 +20,10 @@ No direct SQL; persistence is private JSON files (0600) or calls documented Stor
 channels 早于 Settings 执行，不需要配对、配置或账户。其余操作保持既有本机流程。
 
 无直接 SQL。
+
+
+## Inputs / Outputs — 2026-12-18
+Run login-tiger only for an initialized tiger directory under exclusive gateway.lock. Never pair, select or enable orders.
+
+## SQL schema
+No SQL.
