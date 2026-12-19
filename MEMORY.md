@@ -1,5 +1,7 @@
 # Gateway maintenance notes
 
+- 2026-12-19 [复制给 AI 助手](README.md#让本地助手安装) 先区分接入、诊断和离线演练。本人完成敏感步骤，首次只读启动前核对所有账户无运行绑定且交易开关关闭，见[安装技能](.agents/skills/broker-gateway/SKILL.md)。
+
 - 2026-12-18 [东财掘金本机自检](docs/Emquant.md) 先用 `python3 -I -S -B scripts/emquant_probe.py --demo`，无需安装 SDK。只核对本人选择的仿真输出子目录。文件不证明在线或仿真身份，禁止开启文件单输入或复用其他渠道的配对。
 
 - 2026-12-17 先运行 `channels`，区分官方文件检查、离线 SDK 验证和本人账户联调。支持条件及文档索引见[渠道清单](docs/Channels.md)，包括[老虎](docs/Tiger.md)、[掘金线上仿真](docs/Gmtrade.md)、[华泰](docs/Huatai.md)、[中银](docs/BOC.md)、[中泰](docs/XTP.md)、[东财](docs/EMT.md)、[妙想](docs/Miaoxiang.md)和[同花顺](docs/SuperMind.md)。每渠道使用独立状态目录，试用渠道不授权写入。

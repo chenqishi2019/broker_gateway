@@ -10,12 +10,19 @@
 
 ## 只读同步
 
-在已完成网关安装的仓库目录中执行以下命令，使用**新的状态目录**。不要覆盖富途配置或复用其设备凭证。
+首次安装时，在独立的网关目录中使用**新的状态目录**。把示例地址替换成平台提供的 WSS 地址。助手已完成初始化时沿用原目录和地址，跳过本步骤。不要覆盖富途配置或复用其设备凭证。
 
 ```bash
-.venv/bin/python -m pip install -e '.[tiger]'
 state="$HOME/.local/share/broker-gateway-tiger"
-.venv/bin/broker-gateway --state-dir "$state" init --broker tiger --name tiger-readonly
+.venv/bin/python -m pip install -e '.[tiger]' &&
+.venv/bin/broker-gateway channels --broker tiger
+```
+
+确认自检没有阻塞项，继续在同一个终端执行下列命令，等待返回 `transport=handshake_ok` 后再登录。
+
+```bash
+.venv/bin/broker-gateway --state-dir "$state" init --broker tiger --name tiger-readonly --url '替换为平台显示的 WSS 地址' &&
+.venv/bin/broker-gateway --state-dir "$state" doctor
 ```
 
 ### 方式一：本人在本机浏览器授权（推荐，待账号实测）

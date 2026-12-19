@@ -63,7 +63,7 @@ bash -c 'read -r -s -p "account_ref: " ref && [ -n "$ref" ] && .venv/bin/broker-
 .venv/bin/broker-gateway --state-dir "$state" status
 ```
 
-6. 确认配对成功、账户正确、执行权限关闭且没有重复服务，再启动一次。回到平台核对同步时间并与官方资金、持仓和挂单逐项对照。连接异常时保留账本和原配对。切勿用授权交易或下测试单排查。
+6. 首次只读同步时，确认配对成功、账户正确、所有账户 `execution_enabled=false` 且 `allowed_run_id` 为空，没有重复服务，再启动一次。助手已经启动时请直接核对结果。回到平台核对同步时间并与官方资金、持仓和挂单逐项对照。连接异常时保留账本和原配对。切勿用授权交易或下测试单排查。
 
 ```bash
 .venv/bin/broker-gateway --state-dir "$state" run
