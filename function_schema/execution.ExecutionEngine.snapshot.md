@@ -4,6 +4,7 @@
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 
 ## Outputs
+Only Futu CN simulation snapshots derive auto_renew (boolean) and auto_renew_until (UTC ISO or null) from the verified local rule. Ignore these keys from any account grant. Do not include the private rule, device, grant digest or credentials. The fields are informational only and leave execution checks unchanged.
 Runtime-only CN SIMULATE policy flags order_reservations and expiry_verification cannot be supplied by private settings. Annotate CN positions with unsettled_qty before upload and refresh this after changed reconciliation results.
 Only CN SIMULATE advertises policy.order_reservations=true, never persisted in private settings. Preserve broker net cash and sellable quantity. Publish a second consistent snapshot after changed reconciliation results.
 Keep futu_cn_simulate and futu_write_denied local. Remove both before queuing any event or returning a snapshot.

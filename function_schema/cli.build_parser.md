@@ -6,6 +6,7 @@ authorize 支持 --auto-renew 和可选 --until YYYY-MM-DD，未选自动续期�
 
 ## 本机授权续期
 增加本机 renew --days N [--run ID] [--preview]。不接受切换账户、调整范围或跳过确认的参数。 无新增 SQL。
+显式 renew --set-term --days N --run ID [--preview] 可按当前时间重设有效授权的固定期限并关闭该运行的自动续期。renew 参数须完整拼写，未提供 --set-term 时仍仅延长。
 
 ## Inputs
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.

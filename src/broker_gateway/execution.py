@@ -10,6 +10,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 from .adapters.futu import normalize_symbol
+from .auto_renew import public_renewal
 from .channels import EXECUTION_BROKERS
 from .config import decimal_value, parse_time, utc_now
 from .errors import AuthenticationRequired, BrokerRejected, GatewayError, UnknownOrder
@@ -78,7 +79,10 @@ class ExecutionEngine:
         normal_status = "auth_required" if needs_auth else ("ready" if policy.get("execution_enabled") and policy.get("allowed_run_id") else "paused")
         status = "error" if unresolved else normal_status
         snapshot["orders"] = [row for row in orders if row.get("status") in (1, 2, 3)]
-        public_policy = {k: v for k, v in policy.items() if k not in ("futu_cn_simulate", "futu_write_denied", "order_reservations", "expiry_verification")}
+        public_policy = {k: v for k, v in policy.items() if k not in (
+            "futu_cn_simulate", "futu_write_denied", "order_reservations", "expiry_verification",
+            "auto_renew", "auto_renew_until",
+        )}
         if self.broker.name not in EXECUTION_BROKERS:
             if any(snapshot.get(key) != policy[key] for key in
                    ("broker", "account_ref", "broker_account_id", "environment", "market")):
@@ -87,6 +91,8 @@ class ExecutionEngine:
         elif policy["environment"] == "SIMULATE" and policy["market"] == "CN":
             public_policy["order_reservations"] = True
             public_policy["expiry_verification"] = True
+            if self.broker.name == "futu":
+                public_policy.update(public_renewal(self.settings, account_ref, policy, snapshot))
         snapshot.update(account_ref=account_ref, allowed_run_id=policy.get("allowed_run_id"), binding_epoch=policy.get("binding_epoch", 1), policy=public_policy, status=status)
         if public_policy.get("order_reservations"):
             self._annotate_settlement(snapshot, commands)

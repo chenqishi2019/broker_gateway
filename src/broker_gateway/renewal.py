@@ -1,4 +1,4 @@
-"""Local-only extension of an existing Futu mainland simulation grant."""
+"""Local-only term changes for an existing Futu mainland simulation grant."""
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -69,12 +69,18 @@ def _pairing(settings: Settings, now: datetime) -> dict:
 async def renew(settings: Settings, args, make_broker) -> None:
     if not 1 <= args.days <= 30:
         raise GatewayError("请指定从现在起 1 至 30 天的有效期。")
+    if args.set_term and not args.run:
+        raise GatewayError("改为固定期限时，请用 --run 指定原运行编号。")
     if not args.preview and not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise GatewayError("请在本机交互终端核对并确认。仅预览可加 --preview。")
     policy = _binding(settings, args.run)
+    ref = policy["account_ref"]
+    enrollment = settings.data.get("auto_renew", {}).get(ref)
     now = datetime.now(timezone.utc)
     device = _pairing(settings, now)
     previous = _deadline(policy.get("authorization_expires_at"))
+    if args.set_term and previous <= now:
+        raise GatewayError("原授权已到期。固定期限只适用于仍有效的授权，请用 renew --days 续期。")
     until = now + timedelta(days=args.days)
     number = policy["broker_account_id"]
     suffix = f"（尾号 {number[-4:]}）" if len(number) > 4 else ""
@@ -83,6 +89,11 @@ async def renew(settings: Settings, args, make_broker) -> None:
     print(f"单笔 {policy['max_order_notional']}  每日买卖累计 {policy['max_daily_notional']}  "
           f"总持仓 {policy['max_position_notional']}")
     print(f"本机交易授权（北京时间）  {previous.astimezone(BEIJING):%Y-%m-%d %H:%M:%S} → {until.astimezone(BEIJING):%Y-%m-%d %H:%M:%S}")
+    if args.set_term:
+        change = "缩短" if until < previous else "调整"
+        print(f"将授权{change}为从确认时起 {args.days} 天。以上时间为预估，到期停止新委托。")
+    if enrollment is not None:
+        print("确认后将关闭此运行的自动续期。")
     paired_until = _deadline(device["expires_at"])
     if paired_until < until:
         print(f"设备凭证将于 {paired_until.astimezone(BEIJING):%Y-%m-%d %H:%M:%S} 先行到期，需单独续配。")
@@ -90,7 +101,7 @@ async def renew(settings: Settings, args, make_broker) -> None:
     if type(refresh) in (int, float) and 0 < refresh < until.timestamp():
         login_limit = datetime.fromtimestamp(refresh, BEIJING)
         print(f"本机记录的富途登录刷新期限为 {login_limit:%Y-%m-%d %H:%M:%S}，届时可能需要本人重新登录。")
-    if until <= previous:
+    if not args.set_term and until <= previous:
         raise GatewayError("新的到期时间没有延长，授权保持不变。")
     if args.preview:
         print("仅预览，尚未核对券商登录，未更改授权。")
@@ -102,18 +113,61 @@ async def renew(settings: Settings, args, make_broker) -> None:
     if answer.strip() != "续期":
         raise GatewayError("已取消，授权保持不变。")
 
+    if args.set_term:
+        until = await set_fixed_term(settings, args.run, args.days, policy, enrollment, device, make_broker)
+        print(f"本机授权已设为固定期限，截止北京时间 {until.astimezone(BEIJING):%Y-%m-%d %H:%M:%S}。请在平台核对同步状态。")
+    else:
+        await _apply_term(settings, args.run, until, policy, enrollment, device, make_broker, fixed=False)
+        print(f"本机授权已续至北京时间 {until.astimezone(BEIJING):%Y-%m-%d %H:%M:%S}。请在平台核对同步状态。")
+
+
+async def set_fixed_term(settings: Settings, run: str, days: int, expected_policy: dict,
+                         expected_rule: dict | None, expected_device: dict, make_broker) -> datetime:
+    """Apply the term confirmed in the local UI or CLI to that same active grant."""
+    if not isinstance(run, str) or not run.strip() or type(days) is not int or not 1 <= days <= 30:
+        raise GatewayError("请指定原运行编号及 1 至 30 天的固定期限。")
+    until = datetime.now(timezone.utc) + timedelta(days=days)
+    try:
+        await _apply_term(settings, run, until, expected_policy, expected_rule, expected_device, make_broker, fixed=True)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        raise GatewayError("无法核实或保存授权。请在本机检查配置和富途登录。") from None
+    return until
+
+
+def _check_context(settings: Settings, run: str | None, policy: dict, enrollment: dict | None,
+                   device: dict, until: datetime, fixed: bool) -> None:
+    current = _binding(settings, run)
+    now = datetime.now(timezone.utc)
+    if (current != policy or now >= until
+            or (fixed and now >= _deadline(current.get("authorization_expires_at")))
+            or settings.data.get("auto_renew", {}).get(current["account_ref"]) != enrollment
+            or _pairing(settings, now) != device):
+        raise GatewayError("账户、授权期限、续期设置或配对已变化，本次未更改。请重新核对。")
+
+
+async def _apply_term(settings: Settings, run: str | None, until: datetime, policy: dict,
+                      enrollment: dict | None, device: dict, make_broker, *, fixed: bool) -> None:
+    _check_context(settings, run, policy, enrollment, device, until, fixed)
     broker = make_broker(settings)
     try:
         if not isinstance(broker, FutuBroker):
             raise GatewayError("仅支持富途沪深模拟账户。")
         try:
-            accounts = [a for a in await broker.list_accounts() if a["broker_account_id"] == number]
+            if fixed:
+                snapshot = await broker.snapshot(policy)
+                if snapshot.get("status") == "auth_required":
+                    raise AuthenticationRequired("富途登录权限已变化。")
+                accounts = [snapshot]
+            else:
+                accounts = [a for a in await broker.list_accounts()
+                            if a["broker_account_id"] == policy["broker_account_id"]]
         except AuthenticationRequired:
             raise AuthenticationRequired("富途登录未通过验证。请在本机检查登录状态后重试，本次未续期。") from None
         except (GatewayError, TypeError, ValueError, KeyError, AttributeError):
             raise GatewayError("无法核实富途模拟账户，请检查网络和账户同步。本次未续期。") from None
         if (len(accounts) != 1 or accounts[0].get("market_id") != 3
-                or any(accounts[0].get(k) != policy[k] for k in ("account_ref", "broker", "environment", "market"))):
+                or any(accounts[0].get(k) != policy[k] for k in (
+                    "account_ref", "broker_account_id", "broker", "environment", "market"))):
             raise GatewayError("当前富途登录与原沪深模拟账户不匹配。")
         if policy.get("futu_cn_simulate") is True:
             permitted = broker.oauth.quote_only_login()
@@ -127,9 +181,5 @@ async def renew(settings: Settings, args, make_broker) -> None:
 
     # Never hold the lock across a terminal prompt or network request.
     with settings.policy_lock:
-        checked = datetime.now(timezone.utc)
-        if (checked >= until or _binding(settings, args.run) != policy
-                or _pairing(settings, checked) != device):
-            raise GatewayError("账户、授权或配对已发生变化，本次未续期。")
+        _check_context(settings, run, policy, enrollment, device, until, fixed)
         settings.set_policy(policy["account_ref"], dict(policy, authorization_expires_at=until.isoformat()))
-    print(f"本机授权已续至北京时间 {until.astimezone(BEIJING):%Y-%m-%d %H:%M:%S}。请在平台核对同步状态。")

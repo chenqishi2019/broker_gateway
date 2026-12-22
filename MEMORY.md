@@ -1,5 +1,10 @@
 # Gateway maintenance notes
 
+- 2026-12-22 在[实盘页面调整期限](README.md#在实盘页面调整期限)，仅本机确认后更新。回归用 tests/test_term_page.py、tests/test_term_change.py。系统代理切换后 WSS 重连退出时检查 python-socks 和 httpx 的 socks 依赖，按原服务方式重启，勿改设备或账户。
+
+- 2026-12-22 [固定天数](README.md#改成固定天数) 用本机确认页或 `renew --set-term --days N --run ID`，按确认时刻起算并关闭原自动续期。默认 renew 仅延长。用 `.venv/bin/python -m pytest -q tests/test_renewal.py` 回归并发变更保护和本人终端确认。
+- 2026-12-22 富途沪深模拟授权期限在[账户快照](docs/Protocol.md#renewal-display)中只回报本期截止、续期开关和可选最终期限。旧版缺少开关时状态未知。用 `.venv/bin/python -m pytest -q tests/test_auto_renew.py` 验证续期、终期、错配与隐私保护。
+
 - 2026-12-22（feedback）用户说自动授权时需要网关在本机周期同步中自行续期，避免每周手动确认。见[开启自动续期](README.md#开启自动续期) 和 `tests/test_auto_renew.py`。仅限本人已允许的原富途沪深模拟运行，独立于富途登录刷新及设备续配。
 
 - 2026-12-22 富途沪深模拟 [给原策略续期](README.md#给原策略续期) 用本机 renew 先预览，核对策略截止日、设备凭证和富途登录刷新期限。测试用 `.venv/bin/python -m pytest -q tests/test_renewal.py tests/test_futu.py tests/test_transport.py` 和 `.venv/bin/python -I -S -B scripts/emquant_probe.py --demo`。后者要求共用配置模块可在无第三方包时导入。

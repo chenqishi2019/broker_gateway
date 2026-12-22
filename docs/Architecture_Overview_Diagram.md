@@ -1,5 +1,11 @@
 # Architecture Overview
 
+```text
+实盘页的调整期限链接 → 127.0.0.1:60356 本机预览 → 用户确认 POST
+  → term_change 核对原授权、原配对、原续期设置 → 本机 policy_lock
+  → 固定期限 / 自动续期开关 → 下一次账户快照 → 平台只读展示
+```
+
 `channels` reports local prerequisites independently of account state. Only the explicit adapter list can initialize. Each provider uses separate credentials, configuration, ledger and device pairing. See [channel guide](Channels.md).
 
 ```text
@@ -36,6 +42,9 @@ CLI init → Settings → make_broker
 本地 login-tiger --paper-trading → 临时凭证 → 唯一 PAPER 核验 → 独立模拟授权目录
 本地 login-tiger → 老虎 OAuth PKCE → 本机只读凭证 → 校验 PAPER → 查询（不开放委托）
 本地 login-futu → 富途 WebAPI OAuth PKCE → 本机凭证 → 模拟查询、下单、撤单
+本地 auto-renew → 富途沪深模拟账户、运行、授权与配对核验
+                ├─ 周期对账通过后检查本机续期条件 → 仅更新本期截止时间
+                └─ 账户快照 → WSS 只回报续期开关与可选最终期限，平台只读
 本地 doctor → 模拟账户查询 → 当前凭证的权限摘要（仅本机）
 本地 select-account → 选择同步账户，默认禁止新委托
 本地 authorize --enable-trading → 核对账户、运行、标的、限额、期限
@@ -47,7 +56,9 @@ CLI init → Settings → make_broker
 本地 auto-renew 或 authorize --auto-renew → 绑定本人设备、账户及原授权的本机配置
     └─ 常驻同步 → 账户核对及委托对账 → 本机短锁内复核身份、租约及原范围
               → 剩余一天内延长七天，受可选截止日约束 → 重新同步
-本地 renew → 终端确认 → 富途沪深模拟身份与原权限核对 → 短锁内复核原绑定和配对 → 仅更新截止时间
+本地 renew → 终端确认 → 富途沪深模拟身份与原权限核对 → 只延长授权，关闭原自动续期
+本地 renew --set-term 或本机确认页 → set_fixed_term → 原账户只读同步
+    └─ 短锁内复核原绑定、期限、续期设置和配对 → 按确认时刻设定 1–30 天并关闭自动续期
 本地 CLI → 选择账户/授权运行/暂停 → 私有配置文件
 MockBroker → 仅本地软件测试（不能当作券商模拟）
 ```

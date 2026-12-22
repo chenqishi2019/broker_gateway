@@ -7,7 +7,7 @@ name = "quant-broker-gateway"
 version = "0.1.0"
 description = "User-owned broker execution gateway for Quant Research"
 requires-python = ">=3.10"
-dependencies = ["httpx>=0.27,<0.29", "websockets>=16.1,<17", "filelock>=3.16,<4"]
+dependencies = ["httpx[socks]>=0.27,<0.29", "websockets>=16.1,<17", "python-socks[asyncio]>=2.4.3,<3", "filelock>=3.16,<4"]
 
 [project.optional-dependencies]
 tiger = ["tigeropen==3.9.5"]

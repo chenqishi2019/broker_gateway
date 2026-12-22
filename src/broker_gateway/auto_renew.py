@@ -18,6 +18,34 @@ def _fingerprint(policy: dict) -> str:
     return hashlib.sha256(data.encode()).hexdigest()
 
 
+def public_renewal(settings: Settings, ref: str, policy: dict, snapshot: dict) -> dict:
+    """Display only the enrollment matching this read, never the private rule."""
+    off = {"auto_renew": False, "auto_renew_until": None}
+    run = policy.get("allowed_run_id")
+    if (not run or policy.get("account_ref") != ref or snapshot.get("market_id") != 3
+            or any(snapshot.get(key) != policy.get(key) for key in (
+                "account_ref", "broker_account_id", "broker", "environment", "market"))):
+        return off
+    try:
+        # _binding reloads the selected grant and its rule from one local file.
+        if _binding(settings, run) != policy:
+            return off
+        rules = settings.data.get("auto_renew", {})
+        rule = rules.get(ref) if isinstance(rules, dict) else None
+        if (not isinstance(rule, dict) or rule.get("run") != run
+                or rule.get("grant") != _fingerprint(policy)):
+            return off
+        now = datetime.now(timezone.utc)
+        if rule.get("device") != _identity(_pairing(settings, now)):
+            return off
+        until = _deadline(rule["until"]) if "until" in rule else None
+        if until and until <= max(now, _deadline(policy.get("authorization_expires_at"))):
+            return off
+        return {"auto_renew": True, "auto_renew_until": until.isoformat() if until else None}
+    except (GatewayError, OSError, ValueError, TypeError, KeyError):
+        return off
+
+
 def configure(settings: Settings, args, *, candidate=None, previous=None) -> None:
     disable = candidate is None and args.disable
     if not args.run.strip() or (disable and args.until is not None):

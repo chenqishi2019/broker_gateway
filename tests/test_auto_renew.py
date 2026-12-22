@@ -14,7 +14,7 @@ from broker_gateway.config import Settings, parse_time, read_private, secure_wri
 from broker_gateway.errors import GatewayError
 from broker_gateway.execution import ExecutionEngine
 from broker_gateway.store import Store
-from test_execution import order
+from test_execution import local_engine, order
 from test_futu import simulation_read_response
 from test_renewal import renewal
 
@@ -91,7 +91,7 @@ async def test_automatic_extension(gateway):
     await _configure(settings, "--enable")
     handler.assert_not_called()
     assert settings.policy(ref) == initial
-    assert ref in settings.load()["auto_renew"]
+    rule = settings.load()["auto_renew"][ref]
 
     snapshot = await client.sync_account(ref, session)
     assert snapshot["status"] == "ready"
@@ -106,16 +106,27 @@ async def test_automatic_extension(gateway):
     assert handler.called
     events = store.pending_events()
     assert events[-1]["payload"]["policy"]["authorization_expires_at"] == updated["authorization_expires_at"]
-    for private in ("auto_renew", "fake-device-token", "fake-token", "fake-refresh"):
-        assert private not in json.dumps(events)
+    for event in events:
+        if event["event_type"] == "account_snapshot":
+            public = event["payload"]["policy"]
+            assert public["auto_renew"] is True and public["auto_renew_until"] is None
+    serialized = json.dumps(events)
+    for private in (rule["grant"], settings.load()["auto_renew"][ref]["grant"], rule["device"]["gateway_id"],
+                    rule["device"]["url"], '"device"', '"owner_id"', '"grant"', "fake-device-token", "fake-token", "fake-refresh"):
+        assert private not in serialized
 
 
 async def test_until_uses_beijing_calendar(gateway):
     client, ref, _, session = gateway
     last_day = datetime.now(BEIJING).date() + timedelta(days=2)
     await _configure(client.settings, "--enable", "--until", last_day.isoformat())
-    await client.sync_account(ref, session)
+    pending = (await client.engine.snapshot(ref))["policy"]
+    assert pending["auto_renew"] is True
+    assert parse_time(pending["auto_renew_until"]) == datetime.combine(last_day, time.max, BEIJING)
+    final = (await client.sync_account(ref, session))["policy"]
+    assert final["auto_renew"] is False and final["auto_renew_until"] is None
     deadline = client.settings.policy(ref)["authorization_expires_at"]
+    assert final["authorization_expires_at"] == deadline
     midnight = datetime.combine(last_day + timedelta(days=1), time.min, tzinfo=BEIJING)
     assert midnight - timedelta(seconds=1) <= parse_time(deadline) <= midnight
     await client.sync_account(ref, session)
@@ -169,8 +180,43 @@ async def test_no_automatic_extension(gateway, reason):
         except GatewayError:
             pass
     else:
-        await client.sync_account(ref, session)
+        public = (await client.sync_account(ref, session))["policy"]
+        if reason not in ("scope", "new_token"):
+            assert public["auto_renew"] is False and public["auto_renew_until"] is None
     assert settings.policy(ref) == before
+
+
+@pytest.mark.parametrize("case", ["wrong_run", "wrong_account", "stale", "invalid_date", "injected"])
+async def test_public_renewal_ignores_unverified_fields(gateway, case):
+    client, ref, _, _ = gateway
+    settings = client.settings
+    await _configure(settings, "--enable")
+    data = settings.load()
+    rule = data["auto_renew"][ref]
+    if case == "wrong_run":
+        rule["run"] = "different-run"
+    elif case == "wrong_account":
+        data["accounts"][ref]["account_ref"] = "other-account"
+    elif case == "stale":
+        data["accounts"][ref]["binding_epoch"] += 1
+    elif case == "invalid_date":
+        rule["until"] = "private-value"
+    elif case == "injected":
+        data["accounts"][ref].update(auto_renew=rule, auto_renew_until="private-value")
+    settings.save()
+    public = (await client.engine.snapshot(ref))["policy"]
+    assert public["auto_renew"] is False and public["auto_renew_until"] is None
+    serialized = json.dumps(client.store.pending_events())
+    assert rule["grant"] not in serialized and "private-value" not in serialized
+    assert settings.load() == data
+
+
+async def test_other_channel_omits_renewal(local_engine):
+    engine, ref = local_engine
+    policy = engine.settings.policy(ref)
+    engine.settings.set_policy(ref, dict(policy, auto_renew=True, auto_renew_until="injected"))
+    public = (await engine.snapshot(ref))["policy"]
+    assert "auto_renew" not in public and "auto_renew_until" not in public
 
 
 @pytest.mark.parametrize("case", ["expired", "paused"])

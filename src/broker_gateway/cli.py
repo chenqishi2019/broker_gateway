@@ -10,6 +10,7 @@ import re
 import shutil
 import sys
 import tempfile
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -62,9 +63,10 @@ def build_parser() -> argparse.ArgumentParser:
     authorize.add_argument("--until", metavar="YYYY-MM-DD", help="自动续期最后有效日（北京时间）")
     authorize.add_argument("--futu-cn-simulate", action="store_true",
                            help="仅向已选的富途沪深模拟账户发送委托，使用仅列行情范围的 WebAPI 登录")
-    renewal = commands.add_parser("renew", help="在本机按原范围续期富途沪深模拟交易授权")
-    renewal.add_argument("--days", type=int, required=True, help="从现在起有效 1 至 30 天，仅允许延长")
-    renewal.add_argument("--run", help="原运行编号，只有一个绑定时可省略")
+    renewal = commands.add_parser("renew", allow_abbrev=False, help="在本机按原范围续期富途沪深模拟交易授权")
+    renewal.add_argument("--days", type=int, required=True, help="从现在起有效 1 至 30 天，默认只延长，确认后关闭原自动续期")
+    renewal.add_argument("--set-term", action="store_true", help="将有效授权改为固定天数，允许缩短，须同时指定 --run")
+    renewal.add_argument("--run", help="原运行编号，仅在单个绑定且未使用 --set-term 时可省略")
     renewal.add_argument("--preview", action="store_true", help="只在本机预览，不联网、不改授权")
     auto = commands.add_parser("auto-renew", help="富途沪深模拟账户到期前一天按原范围自动续 7 天")
     auto.add_argument("--run", required=True, help="已授权的原运行编号")
@@ -346,7 +348,12 @@ async def run_command(args) -> None:
             with lock:
                 store = Store(settings.directory / "ledger.db")
                 engine = ExecutionEngine(settings, store, broker)
-                await GatewayClient(settings, store, engine).run()
+                confirmation = nullcontext()
+                if broker.name == "futu":
+                    from .term_page import serve_terms
+                    confirmation = serve_terms(settings, make_broker)
+                with confirmation:
+                    await GatewayClient(settings, store, engine).run()
     finally:
         await broker.close()
 

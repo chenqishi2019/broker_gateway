@@ -1,5 +1,9 @@
 # Gateway protocol v1
 
+## Local term confirmation
+
+Only the Futu gateway offers a loopback-only page on port 60356. This is outside the WSS protocol. Navigation with the original run and requested mode (auto, fixed with 1–30 days, or off) only previews. Local POST requires the exact origin and host, same-site HTTP-only cookie and one-use nonce within three minutes. An isolated Settings instance checks the device, current simulation grant and enrollment again before writing. No account switch, trading action, login, or remote grant mutation is available. Use a trusted, single-user machine. If the port is occupied use the local CLI.
+
 ## Eastmoney Quant local diagnostics
 
 [`emquant`](Emquant.md) has no device identity, account event or execution messages. The standalone probe validates synthetic data or explicitly selected local outputs. The CSV protocol does not attest to a SIMULATE environment, snapshot freshness or a live session. Never publish these records as account snapshots. Buy, sell and cancellation previews map fields in memory only. Only a matching execution report counts as a fill. A cancellation request or rejection cannot unlock funds.
@@ -22,7 +26,21 @@ The MyQuant `day-activity` view is an exclusive local operation on a selected ac
 
 The local CLI can extend a selected Futu SIMULATE/CN grant once with `renew --days N`. Its preview is offline. A one-time extension requires interactive confirmation and a read of the current simulation identity. A short local policy lock protects the final comparison against the confirmed policy and device, including concurrent pauses, denials or renewed pairing. The next snapshot reports the existing `authorization_expires_at` field. The binding epoch, pairing, OAuth permissions, limits and order journal are preserved.
 
-The local owner may opt into automatic extension at initial authorization or later with `auto-renew --enable --run ID`. The setting lives outside the account snapshot and defaults to off. Only the periodic sync can extend a grant. It requires a valid authenticated session, matching owner, device, exact original local policy, fresh reconciled SIMULATE/CN identity and matching broker permissions. Within 24 hours of expiry the local deadline moves forward seven days. After expiry, a verified reconnect can extend from the current time. An optional final day ends in Beijing time. Local pauses, received pause commands, HTTP 401/403 on bound CN simulation writes and explicit policy changes clear enrollment. Disabling enrollment retains the current deadline. An offline platform pause might not reach the gateway. No WSS command can enable or extend permissions.
+An explicit `renew --set-term --days N --run ID` can shorten or extend an active grant. The local confirmation page and this CLI option share `set_fixed_term`. The term starts at confirmation and lasts 1–30 days. A read-only Futu SIMULATE/CN snapshot must verify account identity and the original login mode. Check the complete grant, enrollment and pairing against the local preview before that read and again under the policy lock at commit. A concurrent change requires a fresh review. Both one-time extension and fixed-term changes clear automatic enrollment for this account in the same write. Neither is a WSS command.
+
+The local owner may opt into automatic extension at initial authorization or later with `auto-renew --enable --run ID`. The private rule defaults to off. Only the periodic sync can extend a grant. It requires a valid authenticated session, matching owner, device, exact original local policy, fresh reconciled SIMULATE/CN identity and matching broker permissions. Within 24 hours of expiry the local deadline moves forward seven days. After expiry, a verified reconnect can extend from the current time. An optional final day ends in Beijing time. Local pauses, received pause commands, HTTP 401/403 on bound CN simulation writes and explicit policy changes clear enrollment. Disabling enrollment retains the current deadline. An offline platform pause might not reach the gateway. No WSS command can enable or extend permissions.
+
+### Renewal display
+
+Only Futu SIMULATE/CN account snapshots report these two display fields in `policy`. A missing `auto_renew` means an older gateway or an unsupported channel. Treat that state as unknown. Ignore both fields for execution and authorization comparisons.
+
+| `auto_renew` | `auto_renew_until` | Meaning |
+| --- | --- | --- |
+| `true` | `null` | Automatic extension without a final date. |
+| `true` | UTC ISO 8601 timestamp | Automatic extension through the configured final Beijing calendar day. |
+| `false` | `null` | No matching enrollment. This includes the last granted period after the final extension. |
+
+The current period always ends at `authorization_expires_at`. Readiness, account synchronization and broker login are separate checks. The gateway verifies the selected account, original run, exact grant and device pairing before reporting an active setting. The private rule, grant digest, device identity and credentials stay out of account events.
 
 The Futu CLI checks the WebAPI login used for simulation queries before accepting a local execution grant. Device pairing does not grant trading authority. Only the owner can add `--futu-cn-simulate` to a local authorization for a previously selected CN simulation account. See [local execution policy](Futu_WebAPI_Contract.md#local-execution-policy). The WSS interface has no command to set this option. OAuth scopes, OAuth account selectors, local diagnostics and the policy fields `futu_cn_simulate` and `futu_write_denied` stay local and must be excluded from events and command results.
 
