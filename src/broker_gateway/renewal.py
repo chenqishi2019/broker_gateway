@@ -20,13 +20,15 @@ def _deadline(value: str) -> datetime:
         raise GatewayError("无法核实原截止时间，请先检查本机授权。") from None
 
 
-def _binding(settings: Settings, run: str | None) -> dict:
+def _binding(settings: Settings, run: str | None, *, candidate: dict | None = None) -> dict:
     data = settings.load()
     if data["broker"] != "futu":
         raise GatewayError("快捷续期仅支持富途沪深模拟账户。")
     accounts = data.get("accounts")
     if not isinstance(accounts, dict) or not all(isinstance(p, dict) for p in accounts.values()):
         raise GatewayError("本机账户配置无效。")
+    if candidate is not None:
+        accounts = {**accounts, candidate["account_ref"]: candidate}
     matches = [(ref, p) for ref, p in accounts.items()
                if p.get("allowed_run_id") and (run is None or p["allowed_run_id"] == run)]
     if len(matches) != 1:

@@ -29,6 +29,8 @@ Futu documents `trade:read` for the account list and `trade:write` for [submissi
 
 ### Local execution policy
 
+Local automatic renewal applies only to previously approved Futu mainland simulation grants. During periodic sync the gateway checks the login mode again. A rejected write (HTTP 401 or 403) pauses a bound CN simulation grant in either login mode and removes its renewal setting. The broker's own [OAuth refresh lifetime](https://open.futunn.com/zh-cn/api/overview/getting-started) remains independent.
+
 - Existing grants, other markets and the default `authorize --enable-trading` path require both trading scopes for new orders. Known-order cancellation on this path requires `trade:write`.
 - Adding `--futu-cn-simulate` locally requires an exact match to an already selected Futu `SIMULATE/CN` account and a login containing only `quote:read`, optionally with `quote:write`. Extra scopes, account selectors and missing scopes fail this check. The grant permits only the matched account's simulation order and cancellation endpoints. The configured run, expiry, symbol list, limits and command checks remain in force.
 - Recheck the current token after refresh and before each write. A denied write (HTTP 401 or 403) in this explicit CN mode pauses new orders until local reauthorization. Never retry the submission automatically. Continue reconciliation when reads succeed. A known-order cancellation can still be requested subject to broker authentication, current identity and command checks. A pending unknown result takes precedence over readiness.

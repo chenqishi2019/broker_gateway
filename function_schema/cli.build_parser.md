@@ -1,4 +1,8 @@
 # cli.build_parser
+authorize 支持 --auto-renew 和可选 --until YYYY-MM-DD，未选自动续期时拒绝 --until。无 SQL。
+
+## 自动续期
+新增 auto-renew --run ID (--enable [--until YYYY-MM-DD] | --disable)。仅本机命令。 无新增 SQL。
 
 ## 本机授权续期
 增加本机 renew --days N [--run ID] [--preview]。不接受切换账户、调整范围或跳过确认的参数。 无新增 SQL。

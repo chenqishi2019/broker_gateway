@@ -1,5 +1,8 @@
 # client.GatewayClient.sync
 
+## 自动续期
+每次账户同步经 sync_account 完成，使用当前连接配对凭据进行本地续期复核。订单命令不能触发续期。 无新增 SQL。
+
 ## Inputs
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 

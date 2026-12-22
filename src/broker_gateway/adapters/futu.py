@@ -96,7 +96,9 @@ class FutuBroker:
                 before_submit()
             response = await self.client.request(method, FUTU_HOST + path, params=params, json=body, headers={"Authorization": "Bearer " + token})
             if response.status_code in (401, 403):
-                if method == "POST" and policy.get("futu_cn_simulate"):
+                if method == "POST" and (policy.get("futu_cn_simulate") or (
+                        policy.get("market") == "CN" and policy.get("environment") == "SIMULATE"
+                        and policy.get("account_ref") and policy.get("allowed_run_id"))):
                     ref = policy["account_ref"]
                     # A concurrent renewal must not hide a denied write.
                     with self.settings.policy_lock:

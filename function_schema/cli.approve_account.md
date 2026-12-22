@@ -1,4 +1,5 @@
 # cli.approve_account
+仅对已选择、已配对的富途沪深模拟账户支持 --auto-renew，在本机锁内原子保存明确授权与续期设置。其余命令无变化。无新增 SQL。
 
 ## Inputs
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.

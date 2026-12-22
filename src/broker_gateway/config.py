@@ -145,5 +145,7 @@ class Settings:
     def set_policy(self, account_ref: str, value: dict) -> None:
         with self.policy_lock:
             self.load()
+            # Never transfer automatic approval across an explicit permission change.
+            self.data.get("auto_renew", {}).pop(account_ref, None)
             self.data.setdefault("accounts", {})[account_ref] = value
             self.save()

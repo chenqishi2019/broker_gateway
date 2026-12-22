@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
+from .auto_renew import extend_if_due
 from .config import parse_time, read_private, secure_write, validate_url
 from .errors import AuthenticationRequired, GatewayError
 
@@ -113,7 +114,7 @@ class GatewayClient:
             self.sent_seq = self.acked_seq
             self.engine.enable(int(ready.get("lease_seconds", 60)))
             queue = asyncio.Queue(maxsize=20)
-            tasks = [asyncio.create_task(self.receive(websocket, queue)), asyncio.create_task(self.heartbeat(websocket, credentials)), asyncio.create_task(self.sync()), asyncio.create_task(self.upload(websocket)), asyncio.create_task(self.execute(queue))]
+            tasks = [asyncio.create_task(self.receive(websocket, queue)), asyncio.create_task(self.heartbeat(websocket, credentials)), asyncio.create_task(self.sync(credentials)), asyncio.create_task(self.upload(websocket)), asyncio.create_task(self.execute(queue))]
             try:
                 done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
@@ -156,14 +157,21 @@ class GatewayClient:
             await websocket.send(json.dumps({"type": "heartbeat", "sequence": self.sequence, "broker_status": self.engine.broker_status}))
             await asyncio.sleep(20)
 
-    async def sync(self) -> None:
+    async def sync_account(self, account_ref: str, credentials: dict) -> dict:
+        snapshot = await self.engine.snapshot(account_ref)
+        if extend_if_due(self.engine, account_ref, snapshot, credentials):
+            self.engine.synced.discard(account_ref)
+            snapshot = await self.engine.snapshot(account_ref)
+        return snapshot
+
+    async def sync(self, credentials: dict) -> None:
         while True:
             policies = self.settings.load().get("accounts", {})
             status = "ready" if policies else "syncing"
             async with self.engine.lock:
                 for account_ref in policies:
                     try:
-                        snapshot = await self.engine.snapshot(account_ref)
+                        snapshot = await self.sync_account(account_ref, credentials)
                         if snapshot["status"] in ("error", "auth_required"):
                             status = snapshot["status"]
                     except AuthenticationRequired:

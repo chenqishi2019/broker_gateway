@@ -1,5 +1,7 @@
 # Gateway maintenance notes
 
+- 2026-12-22（feedback）用户说自动授权时需要网关在本机周期同步中自行续期，避免每周手动确认。见[开启自动续期](README.md#开启自动续期) 和 `tests/test_auto_renew.py`。仅限本人已允许的原富途沪深模拟运行，独立于富途登录刷新及设备续配。
+
 - 2026-12-22 富途沪深模拟 [给原策略续期](README.md#给原策略续期) 用本机 renew 先预览，核对策略截止日、设备凭证和富途登录刷新期限。测试用 `.venv/bin/python -m pytest -q tests/test_renewal.py tests/test_futu.py tests/test_transport.py` 和 `.venv/bin/python -I -S -B scripts/emquant_probe.py --demo`。后者要求共用配置模块可在无第三方包时导入。
 
 - 2026-12-19（feedback）用户需要一眼知道发什么、发给谁。[让本地助手安装](README.md#让本地助手安装) 对应平台的“复制这段话”，短文直达[公开安装指南](.agents/skills/broker-gateway/SKILL.md)。接入、诊断和离线演练分开。本人完成敏感步骤，首次只读启动前核对所有账户无运行绑定且交易开关关闭。

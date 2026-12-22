@@ -17,6 +17,7 @@ from filelock import FileLock, Timeout
 
 from .adapters.futu import FutuBroker, normalize_symbol
 from .adapters.mock import MockBroker
+from .auto_renew import configure as configure_auto_renew
 from .channels import CHANNELS, EXECUTION_BROKERS, SYNC_BROKERS, channel_report
 from .client import GatewayClient, connect_socket, pair
 from .config import DEFAULT_URL, Settings, decimal_value, read_private, secure_write, validate_url
@@ -57,12 +58,20 @@ def build_parser() -> argparse.ArgumentParser:
     authorize.add_argument("--binding-epoch", type=int)
     authorize.add_argument("--days", type=int, default=30)
     authorize.add_argument("--enable-trading", action="store_true", required=True)
+    authorize.add_argument("--auto-renew", action="store_true", help="富途沪深模拟到期前一天按原范围自动续 7 天")
+    authorize.add_argument("--until", metavar="YYYY-MM-DD", help="自动续期最后有效日（北京时间）")
     authorize.add_argument("--futu-cn-simulate", action="store_true",
                            help="仅向已选的富途沪深模拟账户发送委托，使用仅列行情范围的 WebAPI 登录")
     renewal = commands.add_parser("renew", help="在本机按原范围续期富途沪深模拟交易授权")
     renewal.add_argument("--days", type=int, required=True, help="从现在起有效 1 至 30 天，仅允许延长")
     renewal.add_argument("--run", help="原运行编号，只有一个绑定时可省略")
     renewal.add_argument("--preview", action="store_true", help="只在本机预览，不联网、不改授权")
+    auto = commands.add_parser("auto-renew", help="富途沪深模拟账户到期前一天按原范围自动续 7 天")
+    auto.add_argument("--run", required=True, help="已授权的原运行编号")
+    mode = auto.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--enable", action="store_true", help="本机开启，到期不再逐次确认")
+    mode.add_argument("--disable", action="store_true", help="关闭自动续期，原到期时间不变")
+    auto.add_argument("--until", metavar="YYYY-MM-DD", help="北京时间最后有效日，省略则持续到关闭或暂停")
     pause = commands.add_parser("pause", help="本地停止新委托；不自动撤销已有券商订单")
     pause.add_argument("--account")
     commands.add_parser("run", help="常驻连接、同步并在本地授权范围内执行")
@@ -90,6 +99,11 @@ def make_broker(settings: Settings):
 
 
 async def approve_account(settings: Settings, args, broker) -> dict:
+    automatic = args.command == "authorize" and getattr(args, "auto_renew", False)
+    if automatic and not isinstance(broker, FutuBroker):
+        raise GatewayError("自动续期仅支持富途沪深模拟账户。")
+    if getattr(args, "until", None) and not automatic:
+        raise GatewayError("设置自动续期截止日需要 --auto-renew。")
     if args.command == "authorize" and broker.name not in EXECUTION_BROKERS:
         raise GatewayError("该渠道仅支持只读同步，不能授权交易。")
     accounts = await broker.list_accounts()
@@ -146,8 +160,14 @@ async def approve_account(settings: Settings, args, broker) -> dict:
     elif previous.get("allowed_run_id"):
         # Selecting an already bound account pauses it but never silently drops its binding.
         policy = dict(previous, execution_enabled=False)
-    settings.set_policy(account["account_ref"], policy)
-    return {"account_ref": account["account_ref"], "market": policy["market"], "allowed_run_id": policy["allowed_run_id"], "execution_enabled": policy["execution_enabled"], "broker": policy["broker"]}
+    if automatic:
+        configure_auto_renew(settings, args, candidate=policy, previous=previous)
+    else:
+        settings.set_policy(account["account_ref"], policy)
+    result = {k: policy[k] for k in ("account_ref", "market", "allowed_run_id", "execution_enabled", "broker")}
+    if automatic:
+        result.update(auto_renew=True, auto_renew_until=args.until)
+    return result
 
 
 async def doctor(settings: Settings, broker) -> dict:
@@ -268,6 +288,9 @@ async def run_command(args) -> None:
     if args.command == "renew":
         await renew(settings, args, make_broker)
         return
+    if args.command == "auto-renew":
+        configure_auto_renew(settings, args)
+        return
     if args.command == "login-tiger":
         with FileLock(settings.directory / "gateway.lock", timeout=0, mode=0o600):
             await login_tiger(settings, args.paper_trading)
@@ -286,7 +309,19 @@ async def run_command(args) -> None:
         return
     if args.command == "status":
         credentials = read_private(settings.credentials_path)
-        print(json.dumps({"url": settings.data["url"], "name": settings.data["name"], "broker": settings.data["broker"], "gateway_id": credentials.get("gateway_id"), "owner": credentials.get("owner"), "paired": credentials.get("confirmed", False), "expires_at": credentials.get("expires_at"), "accounts": [{"account_ref": ref, "market": p["market"], "allowed_run_id": p.get("allowed_run_id"), "execution_enabled": p.get("execution_enabled", False)} for ref, p in settings.data.get("accounts", {}).items()]}, ensure_ascii=False, indent=2))
+        accounts = []
+        for ref, p in settings.data.get("accounts", {}).items():
+            rule = settings.data.get("auto_renew", {}).get(ref)
+            accounts.append({"account_ref": ref, "market": p["market"],
+                             "allowed_run_id": p.get("allowed_run_id"),
+                             "execution_enabled": p.get("execution_enabled", False),
+                             "authorization_expires_at": p.get("authorization_expires_at"),
+                             "auto_renew": bool(rule),
+                             "auto_renew_until": rule.get("until") if rule else None})
+        print(json.dumps({"url": settings.data["url"], "name": settings.data["name"], "broker": settings.data["broker"],
+                          "gateway_id": credentials.get("gateway_id"), "owner": credentials.get("owner"),
+                          "paired": credentials.get("confirmed", False), "expires_at": credentials.get("expires_at"),
+                          "accounts": accounts}, ensure_ascii=False, indent=2))
         return
     broker = make_broker(settings)
     try:

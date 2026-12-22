@@ -1,5 +1,8 @@
 # client.GatewayClient.session
 
+## 自动续期
+将已验证的会话配对信息传给本地同步，禁止不同会话身份自动续期。 无新增 SQL。
+
 ## Inputs
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 

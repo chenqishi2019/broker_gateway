@@ -44,6 +44,9 @@ CLI init → Settings → make_broker
     └─ 加 --futu-cn-simulate → 已选沪深模拟账户，限 quote:read 和可选 quote:write
                              → 模拟写请求遇 401/403 时暂停新单，报告 auth_required
 本地 renew --preview → 离线预览已有授权与各项期限
+本地 auto-renew 或 authorize --auto-renew → 绑定本人设备、账户及原授权的本机配置
+    └─ 常驻同步 → 账户核对及委托对账 → 本机短锁内复核身份、租约及原范围
+              → 剩余一天内延长七天，受可选截止日约束 → 重新同步
 本地 renew → 终端确认 → 富途沪深模拟身份与原权限核对 → 短锁内复核原绑定和配对 → 仅更新截止时间
 本地 CLI → 选择账户/授权运行/暂停 → 私有配置文件
 MockBroker → 仅本地软件测试（不能当作券商模拟）
