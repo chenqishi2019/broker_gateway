@@ -1,4 +1,5 @@
 # test_cn_simulation_lifecycle
+若 403 期间授权延长，拒绝交易后仍须保留新到期日，停止新委托。只操作原临时配置和测试库。
 
 ## Inputs
 Temporary local Futu settings with quote:read and optional quote:write, a selected CN simulation account, CLI approval and an isolated HTTPX mock.

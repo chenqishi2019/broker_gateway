@@ -1,5 +1,8 @@
 # cli.run_command
 
+## 本机授权续期
+renew 仅走本机交互流程，预览不创建适配器，不向平台提供命令。沿用现有状态目录。 无新增 SQL。
+
 ## Inputs
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 

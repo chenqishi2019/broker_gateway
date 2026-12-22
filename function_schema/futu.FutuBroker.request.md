@@ -1,5 +1,8 @@
 # futu.FutuBroker.request
 
+## 本机授权续期
+对同一授权仅到期时间发生变化的情况，模拟写请求返回 401/403 时仍应暂停并保留拒单标志。在短锁内检查，禁止恢复旧授权或重试。 无新增 SQL。
+
 ## Inputs
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 

@@ -56,13 +56,15 @@ async def pair(settings, code: str) -> dict:
             raise GatewayError("renew this gateway with a code for the same device; use a separate state directory for a new device")
         credentials = {key: response[key] for key in ("gateway_id", "device_token", "expires_at", "owner")}
         credentials.update(url=settings.data["url"], confirmed=False)
-        secure_write(settings.credentials_path, credentials)
+        with settings.policy_lock:
+            secure_write(settings.credentials_path, credentials)
         await websocket.send(json.dumps({"type": "pair_ack"}))
         ready = decode_message(await asyncio.wait_for(websocket.recv(), timeout=10))
         if ready["type"] != "ready":
             raise GatewayError("pairing confirmation was not accepted")
         credentials["confirmed"] = True
-        secure_write(settings.credentials_path, credentials)
+        with settings.policy_lock:
+            secure_write(settings.credentials_path, credentials)
         return {"gateway_id": credentials["gateway_id"], "owner": credentials["owner"], "expires_at": credentials["expires_at"]}
 
 

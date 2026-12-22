@@ -1,5 +1,7 @@
 # Gateway maintenance notes
 
+- 2026-12-22 富途沪深模拟 [给原策略续期](README.md#给原策略续期) 用本机 renew 先预览，核对策略截止日、设备凭证和富途登录刷新期限。测试用 `.venv/bin/python -m pytest -q tests/test_renewal.py tests/test_futu.py tests/test_transport.py` 和 `.venv/bin/python -I -S -B scripts/emquant_probe.py --demo`。后者要求共用配置模块可在无第三方包时导入。
+
 - 2026-12-19（feedback）用户需要一眼知道发什么、发给谁。[让本地助手安装](README.md#让本地助手安装) 对应平台的“复制这段话”，短文直达[公开安装指南](.agents/skills/broker-gateway/SKILL.md)。接入、诊断和离线演练分开。本人完成敏感步骤，首次只读启动前核对所有账户无运行绑定且交易开关关闭。
 
 - 2026-12-18 [东财掘金本机自检](docs/Emquant.md) 先用 `python3 -I -S -B scripts/emquant_probe.py --demo`，无需安装 SDK。只核对本人选择的仿真输出子目录。文件不证明在线或仿真身份，禁止开启文件单输入或复用其他渠道的配对。

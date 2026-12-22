@@ -20,6 +20,8 @@ The MyQuant `day-activity` view is an exclusive local operation on a selected ac
 
 ## Authentication
 
+The local CLI can extend a selected Futu SIMULATE/CN grant with `renew --days N`. This command has no WSS equivalent. The preview is offline. An interactive confirmation and a read of the current simulation identity are required to extend the deadline. A short local policy lock protects the final comparison against the confirmed policy and device, including concurrent pauses, denials or renewed pairing. The next snapshot reports the existing `authorization_expires_at` field. This neither resets the order journal nor changes the binding epoch, platform pairing, OAuth permissions or limits. No automatic renewal is scheduled.
+
 The Futu CLI checks the WebAPI login used for simulation queries before accepting a local execution grant. Device pairing does not grant trading authority. Only the owner can add `--futu-cn-simulate` to a local authorization for a previously selected CN simulation account. See [local execution policy](Futu_WebAPI_Contract.md#local-execution-policy). The WSS interface has no command to set this option. OAuth scopes, OAuth account selectors, local diagnostics and the policy fields `futu_cn_simulate` and `futu_write_denied` stay local and must be excluded from events and command results.
 
 - Client: `{"type":"pair","protocol":1,"code":"<one-time-code>","name":"device"}`.

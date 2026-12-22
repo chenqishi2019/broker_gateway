@@ -1,5 +1,8 @@
 # config.Settings.set_policy
 
+## 本机授权续期
+对本机策略的重新加载、替换和保存放在同一短锁内，避免并发写入覆盖续期或暂停。 无新增 SQL。
+
 ## Inputs
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 

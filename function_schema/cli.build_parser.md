@@ -1,5 +1,8 @@
 # cli.build_parser
 
+## 本机授权续期
+增加本机 renew --days N [--run ID] [--preview]。不接受切换账户、调整范围或跳过确认的参数。 无新增 SQL。
+
 ## Inputs
 Validated configuration / JSON protocol data / typed method parameters; never accept arbitrary remote Python, shell, endpoint, or credential requests. Explicit account_ref, run_id and binding_epoch for trade commands.
 

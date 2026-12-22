@@ -224,12 +224,15 @@ async def test_write_without_read_only_permits_cancellation(tmp_path):
 @pytest.mark.parametrize("scope,denial", [("quote:read quote:write", None), ("quote:read", 403), ("quote:read", 401)])
 async def test_cn_simulation_lifecycle(tmp_path, scope, denial):
     writes = []
+    extended = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
 
     def cn_simulation_response(request):
         if request.method == "GET":
             return simulation_read_response(request)
         writes.append(request)
         if denial and len(writes) == 1:
+            if denial == 403:
+                settings.set_policy(ref, dict(settings.policy(ref), authorization_expires_at=extended))
             return httpx.Response(denial, json={"code": -12006})
         return httpx.Response(200, json={"ret_code": 0, "data": {"order_id": "987"}})
 
@@ -241,7 +244,7 @@ async def test_cn_simulation_lifecycle(tmp_path, scope, denial):
         ]), broker)
         ref = selected["account_ref"]
         args = parser.parse_args(["authorize", "--account", ref, "--run", "test-run",
-                                  "--symbols", "SZ.000001", "--enable-trading", "--futu-cn-simulate"])
+                                  "--days", "1", "--symbols", "SZ.000001", "--enable-trading", "--futu-cn-simulate"])
         await approve_account(settings, args, broker)
         assert settings.policy(ref)["futu_cn_simulate"] is True
         engine = ExecutionEngine(settings, Store(tmp_path / "ledger.db"), broker)
@@ -258,6 +261,9 @@ async def test_cn_simulation_lifecycle(tmp_path, scope, denial):
         result = await engine.handle(command)
         if denial:
             assert result["status"] == "rejected"
+            if denial == 403:
+                assert settings.policy(ref)["authorization_expires_at"] == extended
+                assert settings.policy(ref)["futu_write_denied"] is True
             blocked = await engine.snapshot(ref)
             assert blocked["status"] == "auth_required" and blocked["cash"] == "900"
             assert (await engine.handle(dict(command, command_id="blocked")))["status"] == "rejected"

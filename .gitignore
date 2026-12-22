@@ -17,6 +17,7 @@ tiger_openapi_config.properties
 state/
 config.json
 gateway.lock
+policy.lock
 service.log
 service-error.log
 tiger-oauth/

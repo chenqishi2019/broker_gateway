@@ -22,6 +22,7 @@ from .client import GatewayClient, connect_socket, pair
 from .config import DEFAULT_URL, Settings, decimal_value, read_private, secure_write, validate_url
 from .errors import AuthenticationRequired, GatewayError
 from .execution import ExecutionEngine
+from .renewal import renew
 from .store import Store
 
 
@@ -58,6 +59,10 @@ def build_parser() -> argparse.ArgumentParser:
     authorize.add_argument("--enable-trading", action="store_true", required=True)
     authorize.add_argument("--futu-cn-simulate", action="store_true",
                            help="仅向已选的富途沪深模拟账户发送委托，使用仅列行情范围的 WebAPI 登录")
+    renewal = commands.add_parser("renew", help="在本机按原范围续期富途沪深模拟交易授权")
+    renewal.add_argument("--days", type=int, required=True, help="从现在起有效 1 至 30 天，仅允许延长")
+    renewal.add_argument("--run", help="原运行编号，只有一个绑定时可省略")
+    renewal.add_argument("--preview", action="store_true", help="只在本机预览，不联网、不改授权")
     pause = commands.add_parser("pause", help="本地停止新委托；不自动撤销已有券商订单")
     pause.add_argument("--account")
     commands.add_parser("run", help="常驻连接、同步并在本地授权范围内执行")
@@ -260,6 +265,9 @@ async def run_command(args) -> None:
         return
     if not settings.path.exists():
         raise GatewayError("run init first")
+    if args.command == "renew":
+        await renew(settings, args, make_broker)
+        return
     if args.command == "login-tiger":
         with FileLock(settings.directory / "gateway.lock", timeout=0, mode=0o600):
             await login_tiger(settings, args.paper_trading)

@@ -9,6 +9,7 @@ import sys
 import tempfile
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from functools import cached_property
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -132,7 +133,17 @@ class Settings:
             raise GatewayError("invalid read-only account policy")
         return policy
 
+    @cached_property
+    def policy_lock(self):
+        # Standalone diagnostics import config without site packages.
+        from filelock import FileLock
+
+        # Separate from gateway.lock, which is held for the entire run.
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        return FileLock(self.directory / "policy.lock", mode=0o600)
+
     def set_policy(self, account_ref: str, value: dict) -> None:
-        self.load()
-        self.data.setdefault("accounts", {})[account_ref] = value
-        self.save()
+        with self.policy_lock:
+            self.load()
+            self.data.setdefault("accounts", {})[account_ref] = value
+            self.save()

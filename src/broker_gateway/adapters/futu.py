@@ -98,8 +98,11 @@ class FutuBroker:
             if response.status_code in (401, 403):
                 if method == "POST" and policy.get("futu_cn_simulate"):
                     ref = policy["account_ref"]
-                    if self.settings.policy(ref) == policy:
-                        self.settings.set_policy(ref, dict(policy, execution_enabled=False, futu_write_denied=True))
+                    # A concurrent renewal must not hide a denied write.
+                    with self.settings.policy_lock:
+                        current = self.settings.policy(ref)
+                        if dict(current, authorization_expires_at=None) == dict(policy, authorization_expires_at=None):
+                            self.settings.set_policy(ref, dict(current, execution_enabled=False, futu_write_denied=True))
                 raise AuthenticationRequired("broker authorization is unavailable")
             if response.status_code >= 500 or response.status_code in (301, 302, 307, 308):
                 raise UnknownOrder("broker response is inconclusive")

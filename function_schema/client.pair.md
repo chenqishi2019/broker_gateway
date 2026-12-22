@@ -1,5 +1,8 @@
 # client.pair
 
+## 本机授权续期
+写入未确认和已确认配对凭证时与本机续期共用短锁，网络等待期间释放。 无新增 SQL。
+
 ## Inputs
 Settings and a one-time hidden pairing code. Existing credentials, if any, require the same stable integer owner.id and gateway_id; owner display metadata may change. The selected URL is validated and credentials remain local.
 
